@@ -5,6 +5,7 @@ import pytest
 from src.data import load_urbanev, read_adjacency, to_long, zone_capacity
 from src.quality import (
     describe_stuck,
+    frozen_mask,
     full_run_lengths,
     run_lengths,
     stuck_full_mask,
@@ -103,3 +104,12 @@ def test_threshold_sensitivity_flags_fewer_hours_for_stricter_threshold():
     busy.iloc[40:45, 0] = 10             # đầy 5 giờ liền
     table = threshold_sensitivity(busy, pd.Series({"a": 10}), thresholds=(3, 24, 48))
     assert table["Giờ bị coi là hỏng"].tolist() == [35, 30, 0]
+
+
+def test_frozen_mask_flags_long_unchanged_runs_at_any_level():
+    times = pd.date_range("2022-09-01", periods=60, freq="h")
+    values = list(range(10)) + [7] * 31 + list(range(19))     # đứng yên ở mức 7 trong 31 giờ
+    busy = pd.DataFrame({"a": values}, index=times)
+    frozen = frozen_mask(busy, min_hours=24)
+    assert frozen["a"].sum() == 30                             # 30 giờ "không đổi so với giờ trước"
+    assert not frozen["a"].iloc[:10].any()

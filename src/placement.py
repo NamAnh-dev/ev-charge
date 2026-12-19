@@ -9,7 +9,8 @@ Cách chọn tham lam (greedy), dễ giải thích:
 
 Giả định quan trọng (ghi rõ trong README):
     - Nhu cầu không đổi khi thêm trụ. Thật ra khu luôn đầy có thể đang "giấu" nhu cầu
-      (khách thấy đầy thì đi chỗ khác), nên lợi ích thật ở các khu đó có thể còn lớn hơn.
+      (khách thấy đầy thì đi chỗ khác): thêm trụ có thể vẫn chưa hết căng (số giờ căng giảm được
+      là con số lạc quan), dù số khách được phục vụ thêm có thể còn nhiều hơn.
     - Giờ nghi trạm ngừng hoạt động không tính là giờ căng: thêm trụ không sửa được trạm hỏng.
 """
 

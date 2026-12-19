@@ -41,9 +41,31 @@ Bằng chứng: các lần đầy hoặc rất ngắn (đông khách giờ cao �
 | >= 48 giờ liền  |        8 |                4,788 | 54.3%       |
 | >= 168 giờ liền |        3 |                3,908 | 44.3%       |
 
+### Dữ liệu 'đứng yên': số trụ bận không đổi suốt >= 24 giờ
+
+86,220 (khu, giờ) = 7.2% dữ liệu, ở 184 khu, ở mọi mức (kể cả 0). Ngoài đời gần như không thể; nhóm tác giả ghi rằng giá trị thiếu được điền bằng giá trị trước đó, nên đây nhiều khả năng là lúc mất dữ liệu. Trên các giờ này, 'giữ nguyên' đúng gần như tuyệt đối, nên bảng chính ở mục 2 chỉ chấm trên **giờ dữ liệu bình thường** (bảng 'mọi giờ' để đối chiếu).
+
+| Tháng   | % (khu, giờ) đứng yên   |
+|:--------|:------------------------|
+| 2022-09 | 4.5%                    |
+| 2022-10 | 8.4%                    |
+| 2022-11 | 2.5%                    |
+| 2022-12 | 2.6%                    |
+| 2023-01 | 8.9%                    |
+| 2023-02 | 17.1%                   |
+
 ## 2.1. Dự báo trước 24 giờ
 
-### Dự báo điểm (cả 3 tháng test)
+### Dự báo điểm, giờ dữ liệu bình thường (cả 3 tháng test)
+
+|                       |   MAE (trụ) |   RMSE (trụ) | WAPE   | Giảm MAE so với giữ nguyên   |
+|:----------------------|------------:|-------------:|:-------|:-----------------------------|
+| Giữ nguyên lúc dự báo |        3.28 |         5.84 | 17.4%  | 0.0%                         |
+| Cùng giờ tuần trước   |        4.32 |         7.45 | 23.0%  | -31.8%                       |
+| TB cùng giờ 7 ngày    |        3.32 |         5.66 | 17.6%  | -1.2%                        |
+| LightGBM (P50)        |        2.88 |         4.91 | 15.3%  | 12.1%                        |
+
+### Dự báo điểm, mọi giờ (kể cả dữ liệu đứng yên)
 
 |                       |   MAE (trụ) |   RMSE (trụ) | WAPE   | Giảm MAE so với giữ nguyên   |
 |:----------------------|------------:|-------------:|:-------|:-----------------------------|
@@ -52,47 +74,48 @@ Bằng chứng: các lần đầy hoặc rất ngắn (đông khách giờ cao �
 | TB cùng giờ 7 ngày    |        3.19 |         5.51 | 18.1%  | -5.1%                        |
 | LightGBM (P50)        |        2.75 |         4.77 | 15.6%  | 9.6%                         |
 
-### MAE (trụ) theo tháng test
+### MAE (trụ) theo tháng test, giờ bình thường
 
 |         |   Giữ nguyên lúc dự báo |   Cùng giờ tuần trước |   TB cùng giờ 7 ngày |   LightGBM (P50) |
 |:--------|------------------------:|----------------------:|---------------------:|-----------------:|
-| 2022-12 |                    3.31 |                  3.89 |                 3.11 |             2.78 |
-| 2023-01 |                    2.87 |                  4.35 |                 3.16 |             2.71 |
-| 2023-02 |                    2.92 |                  4.41 |                 3.32 |             2.76 |
+| 2022-12 |                    3.38 |                  3.94 |                 3.16 |             2.81 |
+| 2023-01 |                    3.1  |                  4.54 |                 3.33 |             2.88 |
+| 2023-02 |                    3.37 |                  4.55 |                 3.52 |             2.98 |
 
-### Khoảng dự báo 80% (P10-P90)
+### Khoảng dự báo 80% (P10-P90), giờ bình thường
 
 |                              | Độ phủ   | Độ phủ giờ tệ nhất   |   Giờ tệ nhất |   Độ rộng TB (trụ) |
 |:-----------------------------|:---------|:---------------------|--------------:|-------------------:|
-| LightGBM P10-P90 gốc         | 79.8%    | 78.7%                |             5 |               8.64 |
-| + conformal, 1 margin chung  | 80.5%    | 79.5%                |             5 |               8.75 |
-| + conformal, margin theo giờ | 80.2%    | 78.8%                |            11 |               8.75 |
+| LightGBM P10-P90 gốc         | 79.5%    | 78.3%                |             6 |               9.02 |
+| + conformal, 1 margin chung  | 80.0%    | 78.8%                |             6 |               9.13 |
+| + conformal, margin theo giờ | 79.9%    | 79.1%                |            11 |               9.13 |
 
-### Độ phủ theo tháng test
+### Độ phủ theo tháng test, giờ bình thường
 
 |         | LightGBM P10-P90 gốc   | + conformal, 1 margin chung   | + conformal, margin theo giờ   |
 |:--------|:-----------------------|:------------------------------|:-------------------------------|
-| 2022-12 | 80.5%                  | 80.6%                         | 80.6%                          |
-| 2023-01 | 79.2%                  | 79.2%                         | 78.2%                          |
-| 2023-02 | 79.7%                  | 81.7%                         | 81.8%                          |
+| 2022-12 | 80.4%                  | 80.5%                         | 80.6%                          |
+| 2023-01 | 78.1%                  | 78.1%                         | 77.5%                          |
+| 2023-02 | 80.2%                  | 81.7%                         | 81.9%                          |
 
 ### So với model nền tảng Chronos-2 (không train)
 
 |                                                     |   MAE (trụ) |   RMSE (trụ) | Độ phủ P10-P90   |   Độ rộng TB (trụ) |
 |:----------------------------------------------------|------------:|-------------:|:-----------------|-------------------:|
-| Giữ nguyên lúc dự báo [2023-02]                     |        2.92 |         5.48 |                  |                    |
-| LightGBM (P50, khoảng conformal theo giờ) [2023-02] |        2.76 |         4.85 | 81.8%            |               9    |
-| Chronos-2 zero-shot (P50, khoảng P10-P90) [2023-02] |        2.71 |         5.03 | 77.1%            |               8.03 |
-| Trung bình LightGBM và Chronos-2 (P50) [2023-02]    |        2.63 |         4.67 |                  |                    |
+| Giữ nguyên lúc dự báo [2023-02]                     |        3.37 |         5.86 |                  |                    |
+| LightGBM (P50, khoảng conformal theo giờ) [2023-02] |        2.98 |         5.09 | 81.9%            |               9.78 |
+| Chronos-2 zero-shot (P50, khoảng P10-P90) [2023-02] |        3.06 |         5.32 | 75.2%            |               9.06 |
+| Trung bình LightGBM và Chronos-2 (P50) [2023-02]    |        2.89 |         4.93 |                  |                    |
 
-### Ngày lễ và giờ trạm hỏng
+### Ngày lễ, dữ liệu đứng yên, trạm hỏng
 
-|                                          |   Số (khu, giờ) |   MAE giữ nguyên |   MAE LightGBM | Độ phủ conformal theo giờ   |
-|:-----------------------------------------|----------------:|-----------------:|---------------:|:----------------------------|
-| Ngày thường                              |         528,000 |             3.11 |           2.76 | 80.3%                       |
-| Ngày lễ (Tết dương lịch, Tết Nguyên đán) |          66,000 |             2.46 |           2.62 | 79.2%                       |
-| Giờ bình thường                          |         589,404 |             3.06 |           2.75 | 80.3%                       |
-| Giờ nghi trạm ngừng hoạt động            |           4,596 |             0.5  |           1.81 | 70.2%                       |
+|                                                                   |   Số (khu, giờ) |   MAE giữ nguyên |   MAE LightGBM | Độ phủ conformal theo giờ   |
+|:------------------------------------------------------------------|----------------:|-----------------:|---------------:|:----------------------------|
+| Ngày thường (giờ dữ liệu bình thường)                             |         483,581 |             3.33 |           2.88 | 80.1%                       |
+| Ngày lễ: Tết dương lịch, Tết Nguyên đán (giờ dữ liệu bình thường) |          55,403 |             2.83 |           2.89 | 78.4%                       |
+| Giờ dữ liệu bình thường                                           |         538,984 |             3.28 |           2.88 | 79.9%                       |
+| Giờ dữ liệu đứng yên >= 24 giờ (nghi điền bù)                     |          55,016 |             0.64 |           1.41 | 82.9%                       |
+| Trong đó: giờ nghi trạm ngừng hoạt động (đầy 100%)                |           4,596 |             0.5  |           1.81 | 70.2%                       |
 
 ### Đặc trưng quan trọng (model P50, tháng test cuối)
 
@@ -121,7 +144,16 @@ Bằng chứng: các lần đầy hoặc rất ngắn (đông khách giờ cao �
 
 ## 2.2. Dự báo trước 1 giờ
 
-### Dự báo điểm (cả 3 tháng test)
+### Dự báo điểm, giờ dữ liệu bình thường (cả 3 tháng test)
+
+|                       |   MAE (trụ) |   RMSE (trụ) | WAPE   | Giảm MAE so với giữ nguyên   |
+|:----------------------|------------:|-------------:|:-------|:-----------------------------|
+| Giữ nguyên lúc dự báo |        1.59 |         4.15 | 8.4%   | 0.0%                         |
+| Cùng giờ tuần trước   |        4.32 |         7.45 | 23.0%  | -171.9%                      |
+| TB cùng giờ 7 ngày    |        3.32 |         5.66 | 17.6%  | -108.9%                      |
+| LightGBM (P50)        |        1.39 |         3.17 | 7.4%   | 12.3%                        |
+
+### Dự báo điểm, mọi giờ (kể cả dữ liệu đứng yên)
 
 |                       |   MAE (trụ) |   RMSE (trụ) | WAPE   | Giảm MAE so với giữ nguyên   |
 |:----------------------|------------:|-------------:|:-------|:-----------------------------|
@@ -130,49 +162,49 @@ Bằng chứng: các lần đầy hoặc rất ngắn (đông khách giờ cao �
 | TB cùng giờ 7 ngày    |        3.19 |         5.51 | 18.1%  | -121.2%                      |
 | LightGBM (P50)        |        1.29 |         3.04 | 7.3%   | 10.6%                        |
 
-### MAE (trụ) theo tháng test
+### MAE (trụ) theo tháng test, giờ bình thường
 
 |         |   Giữ nguyên lúc dự báo |   Cùng giờ tuần trước |   TB cùng giờ 7 ngày |   LightGBM (P50) |
 |:--------|------------------------:|----------------------:|---------------------:|-----------------:|
-| 2022-12 |                    1.68 |                  3.89 |                 3.11 |             1.47 |
-| 2023-01 |                    1.33 |                  4.35 |                 3.16 |             1.2  |
-| 2023-02 |                    1.3  |                  4.41 |                 3.32 |             1.19 |
+| 2022-12 |                    1.73 |                  3.94 |                 3.16 |             1.49 |
+| 2023-01 |                    1.46 |                  4.54 |                 3.33 |             1.3  |
+| 2023-02 |                    1.57 |                  4.55 |                 3.52 |             1.38 |
 
-### Khoảng dự báo 80% (P10-P90)
+### Khoảng dự báo 80% (P10-P90), giờ bình thường
 
 |                              | Độ phủ   | Độ phủ giờ tệ nhất   |   Giờ tệ nhất |   Độ rộng TB (trụ) |
 |:-----------------------------|:---------|:---------------------|--------------:|-------------------:|
-| LightGBM P10-P90 gốc         | 83.8%    | 80.5%                |            19 |               4.68 |
-| + conformal, 1 margin chung  | 78.7%    | 76.5%                |            19 |               4.52 |
-| + conformal, margin theo giờ | 79.2%    | 76.0%                |             7 |               4.51 |
+| LightGBM P10-P90 gốc         | 82.5%    | 78.8%                |            19 |               4.9  |
+| + conformal, 1 margin chung  | 79.2%    | 76.5%                |            19 |               4.74 |
+| + conformal, margin theo giờ | 79.2%    | 76.5%                |             8 |               4.72 |
 
-### Độ phủ theo tháng test
+### Độ phủ theo tháng test, giờ bình thường
 
 |         | LightGBM P10-P90 gốc   | + conformal, 1 margin chung   | + conformal, margin theo giờ   |
 |:--------|:-----------------------|:------------------------------|:-------------------------------|
-| 2022-12 | 83.0%                  | 80.7%                         | 81.5%                          |
-| 2023-01 | 83.9%                  | 77.5%                         | 77.7%                          |
-| 2023-02 | 84.4%                  | 77.8%                         | 78.3%                          |
+| 2022-12 | 82.7%                  | 81.3%                         | 81.6%                          |
+| 2023-01 | 82.4%                  | 77.2%                         | 77.0%                          |
+| 2023-02 | 82.4%                  | 78.7%                         | 78.6%                          |
 
 ### So với model nền tảng Chronos-2 (không train)
 
 |                                                     |   MAE (trụ) |   RMSE (trụ) | Độ phủ P10-P90   |   Độ rộng TB (trụ) |
 |:----------------------------------------------------|------------:|-------------:|:-----------------|-------------------:|
-| Giữ nguyên lúc dự báo [2023-02]                     |        1.3  |         3.25 |                  |                    |
-| LightGBM (P50, khoảng conformal theo giờ) [2023-02] |        1.19 |         2.49 | 78.3%            |               4.29 |
-| Chronos-2 zero-shot (P50, khoảng P10-P90) [2023-02] |        1.05 |         2.15 | 81.5%            |               3.21 |
-| Trung bình LightGBM và Chronos-2 (P50) [2023-02]    |        1.05 |         2.17 |                  |                    |
+| Giữ nguyên lúc dự báo [2023-02]                     |        1.57 |         3.57 |                  |                    |
+| LightGBM (P50, khoảng conformal theo giờ) [2023-02] |        1.38 |         2.7  | 78.6%            |               4.68 |
+| Chronos-2 zero-shot (P50, khoảng P10-P90) [2023-02] |        1.25 |         2.35 | 78.3%            |               3.79 |
+| Trung bình LightGBM và Chronos-2 (P50) [2023-02]    |        1.24 |         2.36 |                  |                    |
 
 ## 3. Cảnh báo: tối nay dự báo khu nào ngày mai sẽ căng (>= 90% trụ bận ít nhất 1 giờ)
 
-Mỗi tháng test train lại model phân loại trên các ngày trước đó. Trung bình 7.5 khu căng mỗi ngày. k = số khu được cảnh báo mỗi ngày. Không tính các ngày khu nghi ngừng hoạt động.
+Mỗi tháng test train lại model phân loại trên các ngày trước đó. Trung bình 7.4 khu căng mỗi ngày. k = số khu được cảnh báo mỗi ngày. Không tính các ngày khu nghi ngừng hoạt động hoặc dữ liệu đứng yên.
 
 |                             |   PR-AUC | Precision (k=5)   | Recall (k=5)   | Precision (k=8)   | Recall (k=8)   | Precision (k=12)   | Recall (k=12)   |
 |:----------------------------|---------:|:------------------|:---------------|:------------------|:---------------|:-------------------|:----------------|
-| Hôm qua: tỉ lệ bận cao nhất |     0.5  | 62.9%             | 42.1%          | 54.2%             | 57.9%          | 44.1%              | 70.7%           |
-| 7 ngày qua: số giờ căng     |     0.61 | 64.4%             | 43.1%          | 55.1%             | 59.0%          | 46.2%              | 74.1%           |
-| Model hồi quy: P90 cao nhất |     0.48 | 54.0%             | 36.1%          | 47.8%             | 51.1%          | 39.3%              | 63.0%           |
-| Model phân loại theo ngày   |     0.69 | 71.3%             | 47.7%          | 59.4%             | 63.6%          | 47.9%              | 76.8%           |
+| Hôm qua: tỉ lệ bận cao nhất |     0.52 | 64.0%             | 43.4%          | 54.4%             | 59.0%          | 44.0%              | 71.5%           |
+| 7 ngày qua: số giờ căng     |     0.63 | 65.3%             | 44.3%          | 55.6%             | 60.2%          | 46.1%              | 75.0%           |
+| Model hồi quy: P90 cao nhất |     0.52 | 56.4%             | 38.3%          | 48.8%             | 52.9%          | 39.3%              | 63.9%           |
+| Model phân loại theo ngày   |     0.7  | 71.8%             | 48.6%          | 59.7%             | 64.8%          | 47.7%              | 77.6%           |
 
 ## 4. Có thêm trụ, đặt ở đâu?
 

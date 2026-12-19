@@ -50,7 +50,19 @@ cả ngày lẫn đêm: gần như chắc chắn là trạm ngừng hoạt độ
   vài khu như vậy.
 - Nếu không lọc: cảnh báo "quá tải" và **đặt thêm trụ vào chỗ trạm đang hỏng** (xem mục đặt trụ trong report).
 
-Bài học phỏng vấn: trước khi tin model, **hỏi dữ liệu được đo thế nào**.
+Lỗi thứ hai, khó thấy hơn: **dữ liệu "đứng yên"**. 7,2% số (khu, giờ) có số trụ bận không đổi suốt >= 24 giờ
+(tháng 2/2023 là 17%), ở mọi mức kể cả 0. Nhóm tác giả ghi rằng giá trị thiếu được điền bằng giá trị trước đó
+(forward fill), nên đây nhiều khả năng là lúc mất dữ liệu (`quality.frozen_mask`).
+
+- Vì sao nguy hiểm? Trên các giờ này, "giữ nguyên" đúng **gần như tuyệt đối** (sai 0,64 trụ). Baseline trông mạnh
+  hơn thực tế, và mình từng tưởng model "yếu ở khu nhỏ tháng 2". Đã thử đổi trọng số, train lại mỗi tuần:
+  không phải. Bỏ giờ đứng yên ra khi chấm điểm thì "điểm yếu" biến mất.
+- Kết luận so với Chronos-2 ở 24 giờ còn **đổi chiều** tuỳ có bỏ giờ đứng yên hay không.
+- Cách làm: vẫn train trên mọi giờ, nhưng **chấm điểm trên giờ dữ liệu bình thường**, và báo cả bảng "mọi giờ"
+  để người đọc đối chiếu.
+
+Bài học phỏng vấn: trước khi tin model, **hỏi dữ liệu được đo và được điền bù thế nào**. Khi một baseline đơn giản
+mạnh bất thường ở một nhóm dữ liệu, hãy nghi dữ liệu trước khi nghi model.
 
 ## 5. Baseline: đối thủ phải thắng
 
@@ -112,9 +124,9 @@ nhiều giờ căng nhất (tính trên 4 tuần trước), rồi chấm điểm
   thiết kế đặc trưng.
 - Bài báo năm 2026 (Yanes-Pulido và Rodrigues, arXiv 2602.24238) đã thử Chronos-2 trên UrbanEV và thấy nó
   tốt hơn nhiều so với "giữ nguyên"; project này kiểm tra lại với LightGBM làm đối thủ.
-- Kết quả tháng 2/2023: trước 24 giờ, Chronos-2 **ngang** LightGBM (sai số TB 2,71 so với 2,76 trụ, nhưng RMSE
-  tệ hơn và khoảng 80% chỉ phủ 77%); trước 1 giờ, Chronos-2 **thắng rõ** (1,05 so với 1,19).
-- **Lấy trung bình hai model** cho 2,63: tốt hơn cả hai. Vì sao? Hai model sai theo kiểu khác nhau (LightGBM
+- Kết quả tháng 2/2023 (giờ dữ liệu bình thường): trước 24 giờ, Chronos-2 **gần bằng** LightGBM (3,06 so với
+  2,98 trụ, khoảng 80% chỉ phủ 75%); trước 1 giờ, Chronos-2 **thắng** (1,25 so với 1,38).
+- **Lấy trung bình hai model** cho 2,89 (24 giờ) và 1,24 (1 giờ): tốt hơn cả hai. Vì sao? Hai model sai theo kiểu khác nhau (LightGBM
   dựa vào đặc trưng cùng giờ các ngày trước, Chronos-2 nhìn cả hình dạng chuỗi 1 tuần), nên lỗi một phần
   triệt tiêu nhau. Đây là ý tưởng của **ensemble**. Cẩn thận: mới thử trên 1 tháng, cần kiểm tra thêm.
 - Điều mình học được: model nền tảng không thay được hiểu biết về dữ liệu (nó vẫn "dự báo" trạm hỏng là đầy),
@@ -124,7 +136,8 @@ nhiều giờ căng nhất (tính trên 4 tuần trước), rồi chấm điểm
 
 1. Đổi `FULL_RATE` trong `quality.py` từ 0,9 thành 0,8 rồi chạy lại. Số khu căng mỗi ngày và PR-AUC của
    cảnh báo thay đổi thế nào? Vì sao sự kiện càng hiếm thì càng khó dự báo?
-2. Đổi `STUCK_MIN_HOURS` từ 24 thành 12. Có bao nhiêu khu bị nghi ngừng hoạt động thêm? Có hợp lý không?
+2. Đổi `STUCK_MIN_HOURS` từ 24 thành 12 (bảng độ nhạy trong report đã làm sẵn). Rồi đổi `FROZEN_MIN_HOURS`
+   thành 12: % dữ liệu đứng yên tăng bao nhiêu? Mức hơn của model so với "giữ nguyên" thay đổi thế nào?
 3. Viết thêm baseline "trung bình cùng giờ, cùng thứ trong 4 tuần" vào `model.baseline_predictions`
    (nhớ: chỉ dùng độ trễ >= horizon). Nó có thắng "TB cùng giờ 7 ngày" không?
 4. Mở app, tab "Đặt thêm trụ", kéo số trụ từ 20 lên 300. Vì sao mức giảm giờ căng tăng chậm dần?
@@ -133,9 +146,10 @@ nhiều giờ căng nhất (tính trên 4 tuần trước), rồi chấm điểm
 
 - *Model của em hơn baseline bao nhiêu? Có đáng không?* Trả lời bằng số trong report, theo **từng tháng**,
   và nói thật nếu có tháng chỉ hơn ít.
-- *Có lúc nào model thua cách đơn giản không?* Có, và em ghi lại: (1) ngày lễ (Tết), "giữ nguyên" thắng
-  model; (2) cảnh báo khu căng bằng model hồi quy không thắng "hôm qua căng thì mai căng", phải đổi sang
-  model phân loại theo ngày mới thắng. Biết khi nào model thua quan trọng không kém biết khi nào nó thắng.
+- *Có lúc nào model thua cách đơn giản không?* Có, và em ghi lại: (1) ngày lễ (Tết), model chỉ hoà
+  "giữ nguyên"; (2) cảnh báo khu căng bằng model hồi quy thua quy tắc "7 ngày qua căng bao nhiêu giờ", phải đổi
+  sang model phân loại theo ngày mới thắng; (3) có lúc model "thua" ở khu nhỏ, hoá ra do dữ liệu bị điền bù.
+  Biết khi nào model thua, và vì sao, quan trọng không kém biết khi nào nó thắng.
 - *Vì sao dùng LightGBM mà không dùng LSTM / GNN?* Dữ liệu dạng bảng sau khi tạo đặc trưng trễ, LightGBM
   nhanh, dễ giải thích, là baseline mạnh; nhóm tác giả UrbanEV đã có kết quả GCN/LSTM để đối chiếu.
   Và em đã so với một model nền tảng mạnh hơn cả hai.
@@ -143,5 +157,5 @@ nhiều giờ căng nhất (tính trên 4 tuần trước), rồi chấm điểm
   tháng; dùng conformal để sửa nếu lệch.
 - *Nếu đem về Việt Nam (V-Green) thì sao?* Cần dữ liệu trạng thái trụ theo giờ; trạm cao tốc dịp Tết là
   trường hợp tương tự "ngày lễ" trong dữ liệu; nên tách trụ hỏng ra khỏi "bận" ngay từ khâu thu thập.
-- *Dữ liệu có vấn đề gì?* Trạm hỏng bị tính là "bận"; nhu cầu bị cắt ngọn khi đầy; chỉ 6 tháng nên
-  chưa thấy mùa hè.
+- *Dữ liệu có vấn đề gì?* Trạm hỏng bị tính là "bận"; dữ liệu mất kết nối bị điền bù (đứng yên nhiều ngày);
+  nhu cầu bị cắt ngọn khi đầy; chỉ 6 tháng nên chưa thấy mùa hè.
