@@ -192,16 +192,16 @@ Giao diện có 3 tab:
 - Model không được train lại trong tháng test (thử train lại mỗi tuần cho tháng 2: chỉ tốt hơn rất ít).
 - Chronos-2 chỉ chạy cho 1 tháng (2/2023) vì chậm trên CPU; dùng 1 tuần lịch sử, không dùng giá điện.
 - Quy tắc "đứng yên >= 24 giờ = dữ liệu điền bù" là suy đoán từ dữ liệu và ghi chú của nhóm tác giả, chưa đối chiếu
-  được với nhật ký mất dữ liệu thật. Model vẫn được train trên cả các giờ này (chỉ bỏ khi chấm điểm).
+  được với nhật ký mất dữ liệu thật. Model vẫn train trên cả các giờ này, chỉ bỏ khi chấm điểm (đã thử bỏ cả
+  khi train: sai số gần như không đổi, 2,885 so với 2,883 trụ; dữ liệu điền bù làm sai việc chấm, không làm hỏng model).
 - Ngày 1–2/11/2022 cả thành phố tụt mạnh không rõ lý do; để nguyên, không sửa.
 
 ## Bước tiếp theo
 
-1. Bỏ các giờ dữ liệu đứng yên khỏi cả lúc train (không chỉ lúc chấm), xem model có tốt hơn không.
-2. Thử **Chronos-3** (Amazon ra ngày 6/12/2026, nhẹ hơn) để chạy hết 3 tháng, kiểm tra lại việc lấy trung bình
+1. Thử **Chronos-3** (Amazon ra ngày 6/12/2026, nhẹ hơn) để chạy hết 3 tháng, kiểm tra lại việc lấy trung bình
    hai model trên các tháng khác; thử Chronos có giá điện làm biến phụ (covariate).
-3. Viết bài toán đặt trụ thành quy hoạch nguyên (integer programming) có ràng buộc diện tích, khoảng cách.
-4. Áp dụng cho Việt Nam: cần dữ liệu trạng thái trụ theo giờ; trạm dừng nghỉ cao tốc dịp Tết là trường hợp
+2. Viết bài toán đặt trụ thành quy hoạch nguyên (integer programming) có ràng buộc diện tích, khoảng cách.
+3. Áp dụng cho Việt Nam: cần dữ liệu trạng thái trụ theo giờ; trạm dừng nghỉ cao tốc dịp Tết là trường hợp
    giống "ngày lễ" trong dữ liệu này.
 
 ## Tóm tắt tiếng Anh
