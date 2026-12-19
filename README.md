@@ -180,14 +180,15 @@ Giao diện có 3 tab:
   nhu cầu không đổi khi thêm trụ, nên lợi ích ở các khu hay đầy có thể bị đánh giá thấp.
 - Model không được train lại trong tháng test; ngoài đời nên train lại mỗi tuần.
 - Chronos-2 chỉ chạy cho 1 tháng (2/2023) vì chậm trên CPU; dùng 1 tuần lịch sử, không dùng giá điện.
-- Tháng 2/2023, ở các khu nhỏ (<= 30 trụ), LightGBM **kém** "giữ nguyên" (1,33 so với 1,20 trụ), dù tháng 12 và 1
-  thì hơn; Chronos-2 không bị. Đổi cách đặt trọng số không thay đổi gì. Giả thuyết (chưa kiểm chứng): model không
-  được train lại sau Tết.
+- Tháng 2/2023, ở các khu nhỏ (<= 30 trụ), LightGBM **kém** "giữ nguyên" (1,36 so với 1,19 trụ), dù tháng 12 và 1
+  thì hơn; Chronos-2 không bị. Đã thử và loại trừ hai nguyên nhân: đổi cách đặt trọng số (không đổi gì) và train
+  lại mỗi tuần (chỉ đỡ một chút: 1,32). Nguyên nhân thật chưa rõ; một khả năng là số trụ của khu thay đổi trong
+  kỳ mà `inf.csv` chỉ ghi một con số cố định.
 - Ngày 1–2/11/2022 cả thành phố tụt mạnh không rõ lý do; để nguyên, không sửa.
 
 ## Bước tiếp theo
 
-1. Train lại LightGBM mỗi tuần trong tháng test, xem có hết yếu ở khu nhỏ sau Tết không.
+1. Tìm nguyên nhân LightGBM yếu ở khu nhỏ tháng 2 (kiểm tra số trụ có đổi trong kỳ không, xem từng khu).
 2. Thử **Chronos-3** (Amazon ra ngày 6/12/2026, nhẹ hơn) để chạy hết 3 tháng, kiểm tra lại việc lấy trung bình
    hai model trên các tháng khác; thử Chronos có giá điện làm biến phụ (covariate).
 3. Viết bài toán đặt trụ thành quy hoạch nguyên (integer programming) có ràng buộc diện tích, khoảng cách.
