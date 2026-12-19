@@ -4,6 +4,7 @@ Dữ liệu giả có vài quy luật giống dữ liệu thật để model có
     - ban đêm đông hơn ban ngày (giá điện đêm rẻ)
     - cuối tuần đông hơn một chút
     - mỗi khu một mức đông riêng, dao động "dính" theo giờ trước (nhiễu AR(1))
+    - 2 khu đầu "hay đầy" (ban đêm thường chạm 90% trụ) để test phần cảnh báo
 Mọi con số tính trên dữ liệu này KHÔNG phải kết quả thật của project.
 """
 
@@ -35,6 +36,7 @@ def make_synthetic_urbanev(
 
     capacity = pd.Series(rng.integers(6, 60, n_zones), index=zones, name="capacity")
     base_rate = rng.uniform(0.15, 0.45, n_zones)
+    base_rate[:2] = 0.75                                              # 2 khu "hay đầy" để có giờ căng
     daily_shape = 1 + 0.3 * np.cos(2 * np.pi * (hours - 3) / 24)     # đỉnh lúc 3 giờ sáng
     weekend = np.where(times.dayofweek >= 5, 1.05, 1.0)
 

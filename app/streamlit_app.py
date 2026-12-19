@@ -21,12 +21,19 @@ from src.placement import compare_plans  # noqa: E402
 from src.quality import FULL_RATE, stuck_full_mask  # noqa: E402
 
 PREDICTIONS_PATH = ROOT / "data" / "processed" / "predictions_h24.parquet"
+ALERTS_PATH = ROOT / "data" / "processed" / "alerts_daily.parquet"
+MODEL_SCORE = "Model phân loại theo ngày"
 STATIONS_PATH = ROOT / "data" / "raw" / "inf.csv"
 
 
 @st.cache_data
 def load_predictions() -> pd.DataFrame:
     return pd.read_parquet(PREDICTIONS_PATH)
+
+
+@st.cache_data
+def load_alerts() -> pd.DataFrame:
+    return pd.read_parquet(ALERTS_PATH)
 
 
 @st.cache_resource
@@ -43,37 +50,38 @@ def zone_locations() -> pd.DataFrame:
     return stations.groupby("zone")[["latitude", "longitude"]].mean()
 
 
-def tab_tomorrow(predictions: pd.DataFrame) -> None:
-    st.subheader("Ngày mai khu nào sẽ căng?")
-    st.caption(f"Căng = từ {FULL_RATE:.0%} trụ trở lên đang bận. Dự báo được làm trước 24 giờ.")
-    days = sorted(predictions["time"].dt.date.unique())
+def tab_tomorrow() -> None:
+    st.subheader("Tối nay: ngày mai khu nào sẽ căng?")
+    st.caption(f"Căng = ít nhất 1 giờ có từ {FULL_RATE:.0%} trụ trở lên đang bận. Model phân loại theo ngày, "
+               "chỉ dùng dữ liệu đến hết hôm trước. Không tính các ngày khu nghi ngừng hoạt động.")
+    if not ALERTS_PATH.exists():
+        st.info("Chưa có điểm cảnh báo. Chạy lại `python -m src.run_backtest`.")
+        return
+    alerts = load_alerts()
+    days = sorted(alerts["day"].dt.date.unique())
     day = st.select_slider("Chọn ngày", options=days, value=days[len(days) // 2])
+    k = st.slider("Mỗi ngày đội vận hành xử lý được bao nhiêu khu?", min_value=3, max_value=20, value=8)
 
-    today = predictions[(predictions["time"].dt.date == day) & ~predictions["stuck"]]
-    by_zone = today.groupby("zone").agg(
-        capacity=("capacity", "first"),
-        forecast_tight_hours=("q90_cqr_hour", lambda q: int((q >= FULL_RATE).sum())),
-        actual_tight_hours=("rate", lambda r: int((r >= FULL_RATE).sum())),
-        peak_p90=("q90_cqr_hour", "max"),
-    )
-    warned = by_zone[by_zone["forecast_tight_hours"] > 0].sort_values("forecast_tight_hours", ascending=False)
-
+    today = alerts[alerts["day"].dt.date == day].sort_values(MODEL_SCORE, ascending=False)
+    warned = today.head(k)
     left, middle, right = st.columns(3)
     left.metric("Khu được cảnh báo", len(warned))
-    middle.metric("Trong đó thật sự căng", int((warned["actual_tight_hours"] > 0).sum()))
-    right.metric("Khu căng mà không được báo",
-                 int(((by_zone["actual_tight_hours"] > 0) & (by_zone["forecast_tight_hours"] == 0)).sum()))
+    middle.metric("Trong đó thật sự căng", int(warned["is_tight"].sum()))
+    right.metric("Khu căng mà không được báo", int(today["is_tight"].sum() - warned["is_tight"].sum()))
 
-    table = warned.rename(columns={
+    columns = [MODEL_SCORE, "is_tight", "tight_hours_last_7d", "capacity"]
+    table = warned.set_index("zone")[columns].rename(columns={
+        MODEL_SCORE: "Xác suất căng (model)",
+        "is_tight": "Thật sự căng?",
+        "tight_hours_last_7d": "Số giờ căng 7 ngày qua",
         "capacity": "Số trụ",
-        "forecast_tight_hours": "Số giờ dự báo căng (P90)",
-        "actual_tight_hours": "Số giờ căng thật",
-        "peak_p90": "P90 cao nhất",
     })
-    st.dataframe(table.style.format({"P90 cao nhất": "{:.0%}"}), width="stretch")
+    table["Thật sự căng?"] = table["Thật sự căng?"].map({1: "Có", 0: "Không"})
+    st.dataframe(table.style.format({"Xác suất căng (model)": "{:.0%}", "Số giờ căng 7 ngày qua": "{:.0f}"}),
+                 width="stretch")
 
-    if STATIONS_PATH.exists() and not warned.empty:
-        points = zone_locations().join(warned, how="inner").reset_index()
+    if STATIONS_PATH.exists():
+        points = zone_locations().join(warned.set_index("zone")[["capacity"]], how="inner").reset_index()
         points["size"] = 200 + 30 * points["capacity"]
         st.map(points, latitude="latitude", longitude="longitude", size="size")
 
@@ -125,7 +133,8 @@ def tab_placement(predictions: pd.DataFrame) -> None:
     future = slice(start, start + pd.offsets.MonthBegin(1) - pd.Timedelta(hours=1))
     table, plans = compare_plans(data.busy.loc[history], stuck.loc[history],
                                  data.busy.loc[future], stuck.loc[future], data.capacity, n_new)
-    st.dataframe(table.style.format({"Giảm được": "{:.0%}"}), width="stretch")
+    percent = {"Trụ đặt đúng chỗ": "{:.0%}", "Giảm được (lạc quan)": "{:.0%}"}
+    st.dataframe(table.style.format(percent), width="stretch")
 
     st.write("Các khu nhận nhiều trụ nhất:")
     compare = pd.DataFrame({
@@ -148,7 +157,7 @@ def main() -> None:
     predictions = load_predictions()
     tomorrow, zone, placement = st.tabs(["Ngày mai khu nào căng?", "Xem một khu", "Đặt thêm trụ"])
     with tomorrow:
-        tab_tomorrow(predictions)
+        tab_tomorrow()
     with zone:
         tab_zone(predictions)
     with placement:
