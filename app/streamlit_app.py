@@ -122,11 +122,16 @@ def tab_zone(predictions: pd.DataFrame) -> None:
 
 def tab_placement(predictions: pd.DataFrame) -> None:
     st.subheader("Có thêm trụ sạc, nên đặt ở đâu?")
-    st.caption("Quyết định bằng 4 tuần trước tháng, chấm điểm bằng số giờ căng trong cả tháng đó. "
-               "Giả định nhu cầu không đổi khi thêm trụ.")
+    st.caption("Quyết định bằng 4 tuần trước tháng, chấm điểm bằng cả tháng đó. Không tính giờ trạm hỏng.")
+    st.markdown(
+        "- **Trụ đặt đúng chỗ**: % trụ mới nằm ở khu thật sự có giờ căng tháng đó (không cần giả định).\n"
+        "- **Giảm được (lạc quan)**: giả định nhu cầu không đổi khi thêm trụ; khi khu đầy, "
+        "dữ liệu không ghi lại khách phải bỏ đi, nên con số này đẹp hơn thực tế.\n"
+        "- Thử kéo về **10 trụ**: cách chưa lọc trạm hỏng phí nhiều trụ vào khu đang hỏng."
+    )
     data, stuck = load_data()
     month = st.radio("Tháng", sorted(predictions["fold"].unique()), horizontal=True)
-    n_new = st.slider("Số trụ mới", min_value=20, max_value=300, value=100, step=20)
+    n_new = st.slider("Số trụ mới", min_value=10, max_value=200, value=10, step=10)
 
     start = pd.Timestamp(f"{month}-01")
     history = slice(start - pd.Timedelta(days=28), start - pd.Timedelta(hours=1))
@@ -142,7 +147,7 @@ def tab_placement(predictions: pd.DataFrame) -> None:
         "Đã lọc trạm hỏng": plans["Theo lịch sử 4 tuần (đã lọc trạm hỏng)"],
     })
     compare = compare[(compare > 0).any(axis=1)].sort_values("Đã lọc trạm hỏng", ascending=False)
-    st.bar_chart(compare.head(15))
+    st.bar_chart(compare.head(15), stack=False)   # hai cột cạnh nhau, không chồng lên nhau
 
 
 def main() -> None:

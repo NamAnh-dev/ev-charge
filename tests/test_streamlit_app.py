@@ -31,5 +31,5 @@ def test_app_has_three_tabs(app):
 def test_changing_zone_and_piles_does_not_crash(app):
     app.selectbox[0].set_value(app.selectbox[0].options[3]).run()
     assert not app.exception
-    app.slider[0].set_value(200).run()
+    app.slider[-1].set_value(100).run()
     assert not app.exception
