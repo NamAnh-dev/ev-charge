@@ -30,6 +30,14 @@ def stuck_full_mask(
     return full.apply(lambda column: run_lengths(column) >= min_hours)
 
 
+def stuck_long(busy: pd.DataFrame, capacity: pd.Series, min_hours: int = STUCK_MIN_HOURS) -> pd.DataFrame:
+    """Như stuck_full_mask nhưng ở dạng bảng dài (time, zone, stuck) để ghép với bảng dự báo."""
+    stuck = stuck_full_mask(busy, capacity, min_hours)
+    long = stuck.reset_index().melt(id_vars="time", var_name="zone", value_name="stuck")
+    long["zone"] = long["zone"].astype(str)
+    return long
+
+
 def describe_stuck(busy: pd.DataFrame, capacity: pd.Series, min_hours: int = STUCK_MIN_HOURS) -> pd.DataFrame:
     """Bảng tóm tắt: khu nào có bao nhiêu giờ bị nghi ngừng hoạt động."""
     stuck = stuck_full_mask(busy, capacity, min_hours)
