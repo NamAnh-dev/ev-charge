@@ -7,3 +7,5 @@ data/
 # Kết quả trung gian và model đã train (chạy lại được)
 models/
 .coverage
+# Báo cáo chạy thử trên dữ liệu giả (--synthetic), không có ý nghĩa
+reports/synthetic/
