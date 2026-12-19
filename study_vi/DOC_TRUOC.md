@@ -78,14 +78,29 @@ khá mạnh. Model chỉ có giá trị nếu thắng được chúng **trên c�
 
 ## 7. Từ dự báo đến quyết định
 
-**Cảnh báo (vận hành)**: báo khi P90 >= 90%. Đo bằng precision (cảnh báo có đúng không) và recall
-(giờ căng có được báo trước không). P90 báo nhiều hơn P50: bắt được nhiều giờ căng hơn nhưng báo sai
-nhiều hơn. Chọn mức nào là **quyết định kinh doanh**: bỏ sót tốn hơn hay báo nhầm tốn hơn?
+**Cảnh báo (vận hành)** — bài học lớn nhất của project:
+
+1. Lần đầu, mình cảnh báo khi P90 của model hồi quy theo giờ >= 90%. Kết quả: **không thắng** quy tắc
+   "hôm qua căng thì mai căng". Model hồi quy được tối ưu cho sai số TRUNG BÌNH, còn giờ căng chỉ chiếm
+   khoảng 1% số (khu, giờ): giỏi trung bình chưa chắc giỏi bắt sự kiện hiếm.
+2. Đặt lại đúng câu hỏi của người vận hành: "tối nay, **ngày mai** khu nào sẽ căng?" → bảng (ngày, khu),
+   mục tiêu có / không, model **phân loại** (`alerts.py`), đặc trưng như "7 ngày qua căng bao nhiêu giờ".
+   Model mới thắng rõ ở cả 3 tháng.
+3. So sánh **ở cùng số cảnh báo mỗi ngày** (k khu): đội vận hành chỉ xử lý được k khu, nên câu hỏi là
+   xếp hạng. Precision@k và recall@k công bằng hơn so ngưỡng xác suất (mỗi cách báo nhiều ít khác nhau).
+   Chỉ số tổng hợp: PR-AUC (dữ liệu lệch nhiều thì PR-AUC có ý nghĩa hơn ROC-AUC).
 
 **Đặt trụ (quy hoạch)**: thuật toán tham lam trong `placement.py`, mỗi lần đặt 1 trụ vào khu giảm được
-nhiều giờ căng nhất (tính trên 4 tuần trước), rồi chấm điểm bằng cả tháng sau. Giả định quan trọng:
-**nhu cầu không đổi khi thêm trụ**. Thật ra khu luôn đầy đang "giấu" nhu cầu (khách thấy đầy thì đi chỗ khác,
-gọi là nhu cầu bị **cắt ngọn**, censored demand), nên lợi ích thật ở các khu đó có thể còn lớn hơn.
+nhiều giờ căng nhất (tính trên 4 tuần trước), rồi chấm điểm bằng cả tháng sau. Hai cái bẫy khi đo:
+
+- **Nhu cầu bị cắt ngọn** (censored demand): khi khu đầy, số trụ bận không thể vượt sức chứa, khách thấy đầy
+  thì đi chỗ khác và dữ liệu không ghi lại. Nên "thêm 2 trụ là hết căng" chỉ đúng trên giấy. Vì vậy cột
+  "Giảm được" bị gắn nhãn **lạc quan**.
+- **Thước đo thiên vị:** mình từng đo "% giờ căng nằm ở khu được thêm trụ", nhưng rải mỗi khu 1 trụ sẽ được
+  điểm cao. Đổi sang **"% trụ mới nằm ở khu thật sự căng"**: rải đều bị điểm thấp, đúng như trực giác.
+- Lọc trạm hỏng chỉ tạo khác biệt **khi trụ ít**: với 10 trụ, cách chưa lọc đặt 5/10 trụ vào 2 khu đang hỏng;
+  với 100 trụ thì cả hai cách đều phủ hết các khu cần, nên kết quả giống nhau. Bài học: một bước làm sạch
+  dữ liệu có quan trọng hay không phụ thuộc vào **nguồn lực của quyết định**.
 
 ## 8. Model nền tảng Chronos-2
 
@@ -100,8 +115,8 @@ gọi là nhu cầu bị **cắt ngọn**, censored demand), nên lợi ích th�
 
 ## 9. Bài tập nhỏ
 
-1. Đổi `FULL_RATE` trong `quality.py` từ 0,9 thành 0,8 rồi chạy lại. Số giờ căng và precision của cảnh báo
-   thay đổi thế nào?
+1. Đổi `FULL_RATE` trong `quality.py` từ 0,9 thành 0,8 rồi chạy lại. Số khu căng mỗi ngày và PR-AUC của
+   cảnh báo thay đổi thế nào? Vì sao sự kiện càng hiếm thì càng khó dự báo?
 2. Đổi `STUCK_MIN_HOURS` từ 24 thành 12. Có bao nhiêu khu bị nghi ngừng hoạt động thêm? Có hợp lý không?
 3. Viết thêm baseline "trung bình cùng giờ, cùng thứ trong 4 tuần" vào `model.baseline_predictions`
    (nhớ: chỉ dùng độ trễ >= horizon). Nó có thắng "TB cùng giờ 7 ngày" không?
@@ -111,6 +126,9 @@ gọi là nhu cầu bị **cắt ngọn**, censored demand), nên lợi ích th�
 
 - *Model của em hơn baseline bao nhiêu? Có đáng không?* Trả lời bằng số trong report, theo **từng tháng**,
   và nói thật nếu có tháng chỉ hơn ít.
+- *Có lúc nào model thua cách đơn giản không?* Có, và em ghi lại: (1) ngày lễ (Tết), "giữ nguyên" thắng
+  model; (2) cảnh báo khu căng bằng model hồi quy không thắng "hôm qua căng thì mai căng", phải đổi sang
+  model phân loại theo ngày mới thắng. Biết khi nào model thua quan trọng không kém biết khi nào nó thắng.
 - *Vì sao dùng LightGBM mà không dùng LSTM / GNN?* Dữ liệu dạng bảng sau khi tạo đặc trưng trễ, LightGBM
   nhanh, dễ giải thích, là baseline mạnh; nhóm tác giả UrbanEV đã có kết quả GCN/LSTM để đối chiếu.
   Và em đã so với một model nền tảng mạnh hơn cả hai.
