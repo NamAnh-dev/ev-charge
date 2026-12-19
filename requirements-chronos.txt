@@ -1,0 +1,4 @@
+# Tuỳ chọn: model nền tảng Chronos-2 (Amazon) để so với LightGBM.
+# Kéo theo PyTorch và transformers (nặng), nên tách riêng khỏi requirements.txt.
+# Lần chạy đầu tự tải trọng số model từ Hugging Face.
+chronos-forecasting>=2.1
