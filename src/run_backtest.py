@@ -161,6 +161,9 @@ def chronos_table(predictions: pd.DataFrame, horizon: int) -> pd.DataFrame | Non
                                                           merged["q90_cqr_hour"]),
             "Chronos-2 zero-shot (P50, khoảng P10-P90)": (merged["q50_chronos"], merged["q10_chronos"],
                                                           merged["q90_chronos"]),
+            # hai model sai theo kiểu khác nhau, nên lấy trung bình thường tốt hơn từng model
+            "Trung bình LightGBM và Chronos-2 (P50)": ((merged["q50"] + merged["q50_chronos"]) / 2,
+                                                       None, None),
         }
         for name, (point, low, high) in candidates.items():
             row = {"MAE (trụ)": mae(busy, point * capacity), "RMSE (trụ)": rmse(busy, point * capacity)}

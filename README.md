@@ -19,7 +19,6 @@
 | Cùng giờ tuần trước | 4,21 | 23,9% | tệ hơn 39% |
 | Trung bình cùng giờ 7 ngày | 3,19 | 18,1% | tệ hơn 5% |
 | **LightGBM (P50), một model cho mọi khu** | **2,75** | **15,6%** | **tốt hơn 9,6%** |
-<!-- CHRONOS -->
 
 \* WAPE = tổng sai số / tổng số trụ bận: không bị khu lớn chi phối như sai số tính bằng trụ.
 
@@ -31,6 +30,22 @@
   **kiểm tra** khoảng dự báo có đáng tin không.
 
 ![Sai số theo giờ trong ngày](reports/mae_by_hour.png)
+
+**So với model nền tảng Chronos-2 (không train, không thiết kế đặc trưng), tháng 2/2023:**
+
+| Cách dự báo | Sai số TB, trước 24 giờ | RMSE, trước 24 giờ | Khoảng 80% phủ | Sai số TB, trước 1 giờ |
+| --- | ---: | ---: | ---: | ---: |
+| Giữ nguyên | 2,92 | 5,48 | | 1,30 |
+| LightGBM tự train | 2,76 | 4,85 | 81,8% | 1,19 |
+| Chronos-2 zero-shot | 2,71 | 5,03 | 77,1% | **1,05** |
+| **Trung bình LightGBM và Chronos-2** | **2,63** | **4,67** | | **1,05** |
+
+- Chronos-2 chỉ nhìn 1 tuần lịch sử của từng khu mà **ngang LightGBM** ở dự báo trước 24 giờ (sai số TB nhỉnh hơn,
+  nhưng thỉnh thoảng sai lớn hơn và khoảng 80% hơi hẹp), và **thắng rõ** ở dự báo trước 1 giờ (tốt hơn 12%).
+- Hai model sai theo kiểu khác nhau (Chronos-2 tốt hơn ở 43% số khu): **lấy trung bình** tốt hơn cả hai.
+  Đây là trung bình đơn giản, không chỉnh trọng số, nhưng mới thử trên **một** tháng.
+- Đổi lại, Chronos-2 chạy CPU laptop mất **87 phút** cho một tháng (chạy song song việc khác);
+  LightGBM train khoảng 2 phút, dự báo cả tháng trong vài giây.
 
 **2. Cảnh báo "ngày mai khu nào căng": model hồi quy tốt về trung bình nhưng KHÔNG giỏi bắt sự kiện hiếm.**
 
@@ -121,7 +136,7 @@ Tuỳ chọn, so với Chronos-2 (tải thêm ~460 MB trọng số, chạy CPU g
 ```powershell
 pip install -r requirements-chronos.txt
 python -m src.run_chronos --month 2023-02
-python -m src.run_backtest                  # chạy lại để thêm bảng so sánh vào report
+python -m src.run_backtest --reuse          # dùng lại dự báo LightGBM đã lưu, thêm bảng so sánh vào report
 ```
 
 Chỉ muốn thử code mà không tải dữ liệu: `python -m src.run_backtest --synthetic` (dữ liệu giả, số liệu không có ý nghĩa).
@@ -165,14 +180,18 @@ Giao diện có 3 tab:
   nhu cầu không đổi khi thêm trụ, nên lợi ích ở các khu hay đầy có thể bị đánh giá thấp.
 - Model không được train lại trong tháng test; ngoài đời nên train lại mỗi tuần.
 - Chronos-2 chỉ chạy cho 1 tháng (2/2023) vì chậm trên CPU; dùng 1 tuần lịch sử, không dùng giá điện.
+- Tháng 2/2023, ở các khu nhỏ (<= 30 trụ), LightGBM **kém** "giữ nguyên" (1,33 so với 1,20 trụ), dù tháng 12 và 1
+  thì hơn; Chronos-2 không bị. Đổi cách đặt trọng số không thay đổi gì. Giả thuyết (chưa kiểm chứng): model không
+  được train lại sau Tết.
 - Ngày 1–2/11/2022 cả thành phố tụt mạnh không rõ lý do; để nguyên, không sửa.
 
 ## Bước tiếp theo
 
-1. Thử **Chronos-3** (Amazon ra ngày 6/12/2026, nhẹ hơn, có thể chạy hết 3 tháng) và Chronos-2 có giá điện
-   làm biến phụ (covariate).
-2. Viết bài toán đặt trụ thành quy hoạch nguyên (integer programming) có ràng buộc diện tích, khoảng cách.
-3. Áp dụng cho Việt Nam: cần dữ liệu trạng thái trụ theo giờ; trạm dừng nghỉ cao tốc dịp Tết là trường hợp
+1. Train lại LightGBM mỗi tuần trong tháng test, xem có hết yếu ở khu nhỏ sau Tết không.
+2. Thử **Chronos-3** (Amazon ra ngày 6/12/2026, nhẹ hơn) để chạy hết 3 tháng, kiểm tra lại việc lấy trung bình
+   hai model trên các tháng khác; thử Chronos có giá điện làm biến phụ (covariate).
+3. Viết bài toán đặt trụ thành quy hoạch nguyên (integer programming) có ràng buộc diện tích, khoảng cách.
+4. Áp dụng cho Việt Nam: cần dữ liệu trạng thái trụ theo giờ; trạm dừng nghỉ cao tốc dịp Tết là trường hợp
    giống "ngày lễ" trong dữ liệu này.
 
 ## Tóm tắt tiếng Anh
@@ -184,7 +203,9 @@ features, conformal calibration and a monthly rolling backtest (Dec 2022 – Feb
 80% intervals cover 79.8–80.5%. For the operational question "which zones will be congested tomorrow?", the hourly
 regression model does **not** beat simple rules (PR-AUC 0.48 vs 0.50); a day-level classifier does (0.69, best in
 every month). 56% of "100% full" hours come from zones stuck at full for over 24 hours (likely broken stations);
-ignoring this wastes 16 of 30 new piles on broken zones when piles are scarce. <!-- CHRONOS_EN -->
+ignoring this wastes 16 of 30 new piles on broken zones when piles are scarce. Amazon's Chronos-2, zero-shot,
+matches LightGBM at 24 hours (MAE 2.71 vs 2.76 piles, Feb 2023), wins at 1 hour (1.05 vs 1.19), and a simple
+average of both is best (2.63).
 Python, 50 tests, Streamlit app.
 
 ## Nguồn
