@@ -3,7 +3,13 @@ import pandas as pd
 import pytest
 
 from src.data import load_urbanev, read_adjacency, to_long, zone_capacity
-from src.quality import describe_stuck, run_lengths, stuck_full_mask
+from src.quality import (
+    describe_stuck,
+    full_run_lengths,
+    run_lengths,
+    stuck_full_mask,
+    threshold_sensitivity,
+)
 from src.synthetic import make_synthetic_urbanev, write_raw_files
 
 
@@ -81,3 +87,19 @@ def test_stuck_full_mask_flags_only_long_full_runs():
     summary = describe_stuck(busy, capacity, min_hours=24)
     assert summary.loc["a", "full_hours"] == 33 and summary.loc["a", "stuck_hours"] == 30
     assert "b" not in summary.index
+
+
+def test_full_run_lengths_counts_each_run_once():
+    times = pd.date_range("2022-09-01", periods=10, freq="h")
+    busy = pd.DataFrame({"a": [4, 4, 1, 4, 1, 4, 4, 4, 1, 1], "b": [1] * 10}, index=times)
+    lengths = full_run_lengths(busy, pd.Series({"a": 4, "b": 4}))
+    assert sorted(lengths.tolist()) == [1, 2, 3]
+
+
+def test_threshold_sensitivity_flags_fewer_hours_for_stricter_threshold():
+    times = pd.date_range("2022-09-01", periods=60, freq="h")
+    busy = pd.DataFrame({"a": [5] * 60}, index=times)
+    busy.iloc[0:30, 0] = 10              # đầy 30 giờ liền
+    busy.iloc[40:45, 0] = 10             # đầy 5 giờ liền
+    table = threshold_sensitivity(busy, pd.Series({"a": 10}), thresholds=(3, 24, 48))
+    assert table["Giờ bị coi là hỏng"].tolist() == [35, 30, 0]
