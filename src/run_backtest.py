@@ -3,11 +3,13 @@
 Chạy (từ thư mục ev-charge):
     python -m src.run_backtest               # dữ liệu thật (cần chạy python -m src.download trước), ~15 phút
     python -m src.run_backtest --synthetic   # dữ liệu giả, chạy thử nhanh (số liệu KHÔNG có ý nghĩa)
+    python -m src.run_backtest --reuse       # dùng lại dự báo đã lưu, chỉ tính lại bảng và biểu đồ
 
 Kết quả (tự sinh, đừng sửa tay):
     reports/results.md                        toàn bộ số liệu
     reports/*.png                             biểu đồ
-    data/processed/predictions_h24.parquet    dự báo trước 24 giờ của 3 tháng test (cho app Streamlit)
+    data/processed/predictions_h*.parquet     dự báo của 3 tháng test (cho app Streamlit và --reuse)
+    data/processed/alerts_daily.parquet       điểm cảnh báo theo (ngày, khu) (cho app)
 """
 
 import argparse
@@ -21,13 +23,13 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from src.alerts import compare_alert_rules  # noqa: E402
+from src.alerts import alert_scores, compare_alerts, daily_table  # noqa: E402
 from src.backtest import monthly_folds, run_fold  # noqa: E402
 from src.data import load_urbanev  # noqa: E402
 from src.features import HOLIDAYS, build_features, feature_columns  # noqa: E402
 from src.metrics import coverage, mae, mean_width, rmse, wape  # noqa: E402
 from src.model import feature_importance  # noqa: E402
-from src.placement import compare_plans  # noqa: E402
+from src.placement import add_rates, compare_plans  # noqa: E402
 from src.quality import describe_stuck, stuck_full_mask, stuck_long  # noqa: E402
 from src.synthetic import make_synthetic_urbanev  # noqa: E402
 
@@ -41,7 +43,7 @@ INTERVALS = {
     "+ conformal, 1 margin chung": ("q10_cqr", "q90_cqr"),
     "+ conformal, margin theo giờ": ("q10_cqr_hour", "q90_cqr_hour"),
 }
-N_NEW_PILES = 100
+N_NEW_PILES = (10, 25, 100)
 STUCK_COLUMNS = {"capacity": "Số trụ", "full_hours": "Giờ đầy 100%",
                  "stuck_hours": "Giờ nghi ngừng hoạt động"}
 HISTORY_DAYS = 28
@@ -163,19 +165,27 @@ def chronos_table(predictions: pd.DataFrame, horizon: int) -> pd.DataFrame | Non
     return pd.DataFrame(rows).T if found else None
 
 
-def placement_tables(data, stuck_wide: pd.DataFrame, fold_names: list[str]) -> dict[str, pd.DataFrame]:
-    """Với mỗi tháng test: quyết định đặt trụ bằng 4 tuần trước đó, chấm điểm bằng cả tháng."""
-    tables = {}
-    for name in fold_names:
-        start = pd.Timestamp(f"{name}-01")
-        end = start + pd.offsets.MonthBegin(1)
-        history = slice(start - pd.Timedelta(days=HISTORY_DAYS), start - pd.Timedelta(hours=1))
-        future = slice(start, end - pd.Timedelta(hours=1))
-        table, _ = compare_plans(data.busy.loc[history], stuck_wide.loc[history],
-                                 data.busy.loc[future], stuck_wide.loc[future],
-                                 data.capacity, N_NEW_PILES)
-        tables[name] = table
-    return tables
+def placement_summary(data, stuck_wide: pd.DataFrame, months: list[str]) -> pd.DataFrame:
+    """Với mỗi tháng test: quyết định đặt trụ bằng 4 tuần trước đó, chấm điểm bằng cả tháng.
+
+    Cộng số đếm của các tháng lại rồi mới tính tỉ lệ, cho từng số trụ mới trong N_NEW_PILES.
+    """
+    rows = []
+    for n_new in N_NEW_PILES:
+        total = None
+        for name in months:
+            start = pd.Timestamp(f"{name}-01")
+            end = start + pd.offsets.MonthBegin(1)
+            history = slice(start - pd.Timedelta(days=HISTORY_DAYS), start - pd.Timedelta(hours=1))
+            future = slice(start, end - pd.Timedelta(hours=1))
+            table, _ = compare_plans(data.busy.loc[history], stuck_wide.loc[history],
+                                     data.busy.loc[future], stuck_wide.loc[future], data.capacity, n_new)
+            counts = table.drop(columns=["Trụ đặt đúng chỗ", "Giảm được (lạc quan)"])
+            total = counts if total is None else total + counts
+        total = add_rates(total)
+        total.index = [f"{n_new} trụ mỗi tháng: {plan}" for plan in total.index]
+        rows.append(total.drop(index=f"{n_new} trụ mỗi tháng: Không thêm trụ"))
+    return pd.concat(rows)
 
 
 # ---------------------------------------------------------------- biểu đồ
@@ -242,8 +252,8 @@ def plot_example_zone(predictions: pd.DataFrame, path: Path) -> str:
 # ---------------------------------------------------------------- báo cáo
 
 
-PERCENT_COLUMNS = {"WAPE", "Giảm MAE so với giữ nguyên", "Độ phủ", "Độ phủ giờ tệ nhất", "Precision",
-                   "Recall", "Giảm được", "Độ phủ P10-P90", "Độ phủ conformal theo giờ"}
+PERCENT_COLUMNS = {"WAPE", "Giảm MAE so với giữ nguyên", "Độ phủ", "Độ phủ giờ tệ nhất", "Trụ đặt đúng chỗ",
+                   "Giảm được (lạc quan)", "Độ phủ P10-P90", "Độ phủ conformal theo giờ"}
 
 
 def markdown(table: pd.DataFrame, digits: int = 2, percent: bool = False) -> str:
@@ -251,7 +261,7 @@ def markdown(table: pd.DataFrame, digits: int = 2, percent: bool = False) -> str
     shown = table.copy().astype(object)
     for column in table.columns:
         values = pd.to_numeric(table[column], errors="coerce")
-        if percent or column in PERCENT_COLUMNS:
+        if percent or column in PERCENT_COLUMNS or column.startswith(("Precision", "Recall")):
             shown[column] = [f"{v:.1%}" if pd.notna(v) else "" for v in values]
         elif values.notna().all() and (values % 1 == 0).all():
             shown[column] = [f"{int(v):,}" for v in values]
@@ -264,6 +274,7 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--synthetic", action="store_true", help="dùng dữ liệu giả để chạy thử nhanh")
+    parser.add_argument("--reuse", action="store_true", help="dùng lại dự báo đã lưu (bỏ qua bước train)")
     args = parser.parse_args()
 
     if args.synthetic:
@@ -307,9 +318,19 @@ def main() -> None:
 
     saved = {}
     for horizon in HORIZONS:
-        predictions, models = run_all_folds(data, horizon, params)
-        predictions = predictions.merge(stuck, on=["time", "zone"], how="left")
-        predictions["stuck"] = predictions["stuck"].fillna(False).astype(bool)
+        cache = PROCESSED_DIR / f"predictions_h{horizon}.parquet"
+        importance_path = PROCESSED_DIR / f"importance_h{horizon}.csv"
+        if args.reuse and cache.exists() and not args.synthetic:
+            predictions = pd.read_parquet(cache)
+            importance = pd.read_csv(importance_path, index_col=0)
+        else:
+            predictions, models = run_all_folds(data, horizon, params)
+            predictions = predictions.merge(stuck, on=["time", "zone"], how="left")
+            predictions["stuck"] = predictions["stuck"].fillna(False).astype(bool)
+            importance = feature_importance(models[0.5], feature_columns(horizon)).to_frame("% độ lợi (gain)")
+            if not args.synthetic:
+                predictions.to_parquet(cache, index=False)
+                importance.to_csv(importance_path)
         saved[horizon] = predictions
 
         lines += [f"## 2.{HORIZONS.index(horizon) + 1}. Dự báo trước {horizon} giờ", ""]
@@ -324,12 +345,8 @@ def main() -> None:
 
         if horizon == 24:
             lines += ["### Ngày lễ và giờ trạm hỏng", "", markdown(special_days_table(predictions)), ""]
-            importance = feature_importance(models[0.5], feature_columns(horizon)).to_frame("% độ lợi (gain)")
             lines += ["### Đặc trưng quan trọng (model P50, tháng test cuối)", "",
                       markdown(importance, 1), ""]
-            lines += ["## 3. Cảnh báo khu sắp căng (>= 90% trụ bận), trước 24 giờ", "",
-                      "Không tính các giờ nghi trạm ngừng hoạt động.", "",
-                      markdown(compare_alert_rules(predictions)), ""]
 
             plot_mae_by_hour(predictions, reports_dir / "mae_by_hour.png")
             plot_coverage_by_hour(predictions, reports_dir / "coverage_by_hour.png")
@@ -337,17 +354,24 @@ def main() -> None:
             lines += ["![MAE theo giờ](mae_by_hour.png)", "", "![Độ phủ theo giờ](coverage_by_hour.png)", "",
                       f"![Ví dụ khu {zone}](example_zone.png)", ""]
 
-    lines += [f"## 4. Có thêm {N_NEW_PILES} trụ, đặt ở đâu?", "",
-              f"Quyết định dựa trên {HISTORY_DAYS} ngày trước tháng, chấm điểm bằng số (khu, giờ) căng "
-              "trong cả tháng (không tính giờ trạm hỏng; giả định nhu cầu không đổi khi thêm trụ).", ""]
-    for name, table in placement_tables(data, stuck_wide, sorted(saved[24]["fold"].unique())).items():
-        lines += [f"### Tháng {name}", "", markdown(table), ""]
+    months = sorted(saved[24]["fold"].unique())
+    scored = alert_scores(daily_table(data, stuck_wide), months, hourly_predictions=saved[24])
+    lines += ["## 3. Cảnh báo: tối nay dự báo khu nào ngày mai sẽ căng (>= 90% trụ bận ít nhất 1 giờ)", "",
+              f"Mỗi tháng test train lại model phân loại trên các ngày trước đó. Trung bình "
+              f"{scored.groupby('day')['is_tight'].sum().mean():.1f} khu căng mỗi ngày. "
+              "k = số khu được cảnh báo mỗi ngày. Không tính các ngày khu nghi ngừng hoạt động.", "",
+              markdown(compare_alerts(scored)), ""]
+
+    lines += ["## 4. Có thêm trụ, đặt ở đâu?", "",
+              f"Quyết định dựa trên {HISTORY_DAYS} ngày trước mỗi tháng test, chấm điểm bằng cả tháng đó "
+              "(các cột đếm là tổng của 3 tháng). Không tính giờ trạm hỏng. 'Trụ đặt đúng chỗ' = % trụ mới "
+              "nằm ở khu thật sự có giờ căng tháng đó, không cần giả định; 'Giảm được' giả định nhu cầu "
+              "không đổi khi thêm trụ và dữ liệu bị cắt ngọn khi đầy, nên lạc quan.", "",
+              markdown(placement_summary(data, stuck_wide, months)), ""]
 
     (reports_dir / "results.md").write_text("\n".join(lines), encoding="utf-8")
     if not args.synthetic:
-        columns = ["time", "zone", "capacity", "busy", "rate", "fold", "stuck", "Giữ nguyên lúc dự báo",
-                   "Cùng giờ tuần trước", "q10", "q50", "q90", "q10_cqr_hour", "q90_cqr_hour"]
-        saved[24][columns].to_parquet(PROCESSED_DIR / "predictions_h24.parquet", index=False)
+        scored.to_parquet(PROCESSED_DIR / "alerts_daily.parquet", index=False)
     print(f"Xong. Xem {reports_dir / 'results.md'}")
 
 

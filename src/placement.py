@@ -82,6 +82,12 @@ def compare_plans(
     """So sánh các cách đặt n_new trụ: quyết định bằng `history`, chấm điểm bằng `future`.
 
     Giờ nghi trạm ngừng hoạt động bị thay bằng NaN (không tính) ở dữ liệu chấm điểm.
+    Hai thước đo:
+        "Trụ đặt đúng chỗ"      % trụ mới nằm ở khu THẬT SỰ có giờ căng trong tháng tới.
+                                Không cần giả định gì; rải đều mỗi khu một trụ sẽ bị điểm thấp.
+        "Giảm được (lạc quan)"  % giờ căng biến mất NẾU nhu cầu không đổi. Lạc quan vì dữ liệu bị
+                                cắt ngọn: khi khu đầy, số trụ bận không thể vượt sức chứa, nên chỉ cần
+                                thêm vài trụ là "hết căng" trên giấy, dù nhu cầu thật có thể cao hơn.
     """
     clean_history = history.mask(history_stuck)
     clean_future = future.mask(future_stuck)
@@ -92,14 +98,29 @@ def compare_plans(
         "Theo lịch sử 4 tuần (đã lọc trạm hỏng)": allocate_greedy(clean_history, capacity, n_new),
         "Biết trước tháng tới (trần lý thuyết)": allocate_greedy(clean_future, capacity, n_new),
     }
-    before = total_tight_hours(clean_future, capacity, plans["Không thêm trụ"])
+    broken_zones = history_stuck.columns[history_stuck.any()]     # khu có giờ nghi hỏng trong 4 tuần trước
+    tight_future = clean_future.ge(FULL_RATE * capacity, axis=1)
+    zones_tight_next_month = tight_future.columns[tight_future.any()]
+    before = int(tight_future.sum().sum())
     rows = {}
     for name, extra in plans.items():
-        after = total_tight_hours(clean_future, capacity, extra)
         rows[name] = {
             "Số trụ đã đặt": int(extra.sum()),
-            "Số khu nhận trụ": int((extra > 0).sum()),
-            "Giờ căng tháng tới": after,
-            "Giảm được": 1 - after / before if before else float("nan"),
+            "Trụ vào khu nghi hỏng": int(extra.reindex(broken_zones, fill_value=0).sum()),
+            "Trụ vào khu có giờ căng tháng tới": int(
+                extra.reindex(zones_tight_next_month, fill_value=0).sum()
+            ),
+            "Giờ căng tháng tới": before,
+            "Giờ căng còn lại (nếu nhu cầu không đổi)": total_tight_hours(clean_future, capacity, extra),
         }
-    return pd.DataFrame(rows).T, plans
+    return add_rates(pd.DataFrame(rows).T), plans
+
+
+def add_rates(table: pd.DataFrame) -> pd.DataFrame:
+    """Thêm 2 cột tỉ lệ từ các cột đếm (dùng được cả sau khi cộng nhiều tháng lại)."""
+    table = table.copy()
+    piles = table["Số trụ đã đặt"].replace(0, np.nan)
+    tight = table["Giờ căng tháng tới"].replace(0, np.nan)
+    table["Trụ đặt đúng chỗ"] = table["Trụ vào khu có giờ căng tháng tới"] / piles
+    table["Giảm được (lạc quan)"] = 1 - table["Giờ căng còn lại (nếu nhu cầu không đổi)"] / tight
+    return table
