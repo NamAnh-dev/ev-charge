@@ -48,3 +48,30 @@ def describe_stuck(busy: pd.DataFrame, capacity: pd.Series, min_hours: int = STU
         "stuck_hours": stuck.sum(),
     })
     return summary[summary["full_hours"] > 0].sort_values("stuck_hours", ascending=False)
+
+
+def full_run_lengths(busy: pd.DataFrame, capacity: pd.Series) -> pd.Series:
+    """Độ dài (giờ) của từng lần "đầy 100% liên tục", gộp mọi khu. Mỗi lần đầy đếm một lần."""
+    lengths = []
+    for zone in busy.columns:
+        full = busy[zone] >= capacity[zone]
+        run_id = (full != full.shift()).cumsum()
+        runs = full.groupby(run_id).agg(["first", "size"])
+        lengths += runs.loc[runs["first"], "size"].tolist()
+    return pd.Series(lengths, name="hours", dtype=int)
+
+
+def threshold_sensitivity(
+    busy: pd.DataFrame, capacity: pd.Series, thresholds=(6, 12, 24, 48, 168)
+) -> pd.DataFrame:
+    """Ngưỡng "bao nhiêu giờ liền thì coi là hỏng" thay đổi thì kết luận có đổi không?"""
+    total_full = int(busy.ge(capacity, axis=1).sum().sum())
+    rows = {}
+    for hours in thresholds:
+        stuck = stuck_full_mask(busy, capacity, hours)
+        rows[f">= {hours} giờ liền"] = {
+            "Số khu": int(stuck.any().sum()),
+            "Giờ bị coi là hỏng": int(stuck.sum().sum()),
+            "% giờ đầy": stuck.sum().sum() / total_full if total_full else float("nan"),
+        }
+    return pd.DataFrame(rows).T

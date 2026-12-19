@@ -30,7 +30,13 @@ from src.features import HOLIDAYS, build_features, feature_columns  # noqa: E402
 from src.metrics import coverage, mae, mean_width, rmse, wape  # noqa: E402
 from src.model import feature_importance  # noqa: E402
 from src.placement import add_rates, compare_plans  # noqa: E402
-from src.quality import describe_stuck, stuck_full_mask, stuck_long  # noqa: E402
+from src.quality import (  # noqa: E402
+    describe_stuck,
+    full_run_lengths,
+    stuck_full_mask,
+    stuck_long,
+    threshold_sensitivity,
+)
 from src.synthetic import make_synthetic_urbanev  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -252,8 +258,8 @@ def plot_example_zone(predictions: pd.DataFrame, path: Path) -> str:
 # ---------------------------------------------------------------- báo cáo
 
 
-PERCENT_COLUMNS = {"WAPE", "Giảm MAE so với giữ nguyên", "Độ phủ", "Độ phủ giờ tệ nhất", "Trụ đặt đúng chỗ",
-                   "Giảm được (lạc quan)", "Độ phủ P10-P90", "Độ phủ conformal theo giờ"}
+PERCENT_COLUMNS = {"% giờ đầy", "WAPE", "Giảm MAE so với giữ nguyên", "Độ phủ", "Độ phủ giờ tệ nhất",
+                   "Trụ đặt đúng chỗ", "Giảm được (lạc quan)", "Độ phủ P10-P90", "Độ phủ conformal theo giờ"}
 
 
 def markdown(table: pd.DataFrame, digits: int = 2, percent: bool = False) -> str:
@@ -313,6 +319,18 @@ def main() -> None:
         f"({stuck_hours / max(full_hours, 1):.0%}), nằm ở {int((summary['stuck_hours'] > 0).sum())} khu.",
         "",
         markdown(summary.head(10).rename(columns=STUCK_COLUMNS)),
+        "",
+    ]
+    runs = full_run_lengths(data.busy, data.capacity)
+    labels = ["1 giờ", "2-3 giờ", "4-12 giờ", "13-23 giờ", "24-48 giờ", "49-168 giờ", "> 1 tuần"]
+    buckets = pd.cut(runs, [0, 1, 3, 12, 23, 48, 168, np.inf], labels=labels)
+    lines += [
+        "Bằng chứng: các lần đầy hoặc rất ngắn (đông khách giờ cao điểm), hoặc kéo dài nhiều ngày (hỏng); "
+        "rất ít lần nằm giữa, nên ngưỡng 12, 24 hay 48 giờ cho kết luận gần như nhau.",
+        "",
+        markdown(buckets.value_counts(sort=False).rename_axis("Độ dài").to_frame("Số lần đầy liên tục")),
+        "",
+        markdown(threshold_sensitivity(data.busy, data.capacity)),
         "",
     ]
 
