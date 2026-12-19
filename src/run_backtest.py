@@ -1,0 +1,356 @@
+"""Chạy toàn bộ: backtest 3 tháng, đo sai số, khoảng dự báo, cảnh báo, đặt trụ, so với Chronos-2.
+
+Chạy (từ thư mục ev-charge):
+    python -m src.run_backtest               # dữ liệu thật (cần chạy python -m src.download trước), ~15 phút
+    python -m src.run_backtest --synthetic   # dữ liệu giả, chạy thử nhanh (số liệu KHÔNG có ý nghĩa)
+
+Kết quả (tự sinh, đừng sửa tay):
+    reports/results.md                        toàn bộ số liệu
+    reports/*.png                             biểu đồ
+    data/processed/predictions_h24.parquet    dự báo trước 24 giờ của 3 tháng test (cho app Streamlit)
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")   # vẽ ra file, không mở cửa sổ
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+from src.alerts import compare_alert_rules  # noqa: E402
+from src.backtest import monthly_folds, run_fold  # noqa: E402
+from src.data import load_urbanev  # noqa: E402
+from src.features import HOLIDAYS, build_features, feature_columns  # noqa: E402
+from src.metrics import coverage, mae, mean_width, rmse, wape  # noqa: E402
+from src.model import feature_importance  # noqa: E402
+from src.placement import compare_plans  # noqa: E402
+from src.quality import describe_stuck, stuck_full_mask, stuck_long  # noqa: E402
+from src.synthetic import make_synthetic_urbanev  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+PROCESSED_DIR = ROOT / "data" / "processed"
+
+HORIZONS = (24, 1)
+POINT_MODELS = ["Giữ nguyên lúc dự báo", "Cùng giờ tuần trước", "TB cùng giờ 7 ngày", "LightGBM (P50)"]
+INTERVALS = {
+    "LightGBM P10-P90 gốc": ("q10", "q90"),
+    "+ conformal, 1 margin chung": ("q10_cqr", "q90_cqr"),
+    "+ conformal, margin theo giờ": ("q10_cqr_hour", "q90_cqr_hour"),
+}
+N_NEW_PILES = 100
+STUCK_COLUMNS = {"capacity": "Số trụ", "full_hours": "Giờ đầy 100%",
+                 "stuck_hours": "Giờ nghi ngừng hoạt động"}
+HISTORY_DAYS = 28
+
+
+# ---------------------------------------------------------------- chạy model
+
+
+def run_all_folds(data, horizon: int, params=None):
+    """Backtest mọi fold cho một horizon. Trả về (bảng dự báo, model của fold cuối)."""
+    table = build_features(data, horizon)
+    results, models = [], None
+    for fold in monthly_folds(table["time"]):
+        print(f"  horizon {horizon} giờ, tháng test {fold.name} ...")
+        result, models = run_fold(table, fold, horizon, feature_columns(horizon), params)
+        results.append(result)
+    predictions = pd.concat(results, ignore_index=True)
+    predictions["LightGBM (P50)"] = predictions["q50"]
+    return predictions, models
+
+
+# ---------------------------------------------------------------- bảng số liệu
+
+
+def point_table(predictions: pd.DataFrame) -> pd.DataFrame:
+    """MAE, RMSE (trụ) và WAPE của từng cách dự báo, kèm % cải thiện so với "giữ nguyên"."""
+    busy, capacity = predictions["busy"], predictions["capacity"]
+    rows = {}
+    for name in POINT_MODELS:
+        predicted = predictions[name] * capacity
+        rows[name] = {"MAE (trụ)": mae(busy, predicted), "RMSE (trụ)": rmse(busy, predicted),
+                      "WAPE": wape(busy, predicted)}
+    table = pd.DataFrame(rows).T
+    reference = table.loc["Giữ nguyên lúc dự báo", "MAE (trụ)"]
+    table["Giảm MAE so với giữ nguyên"] = 1 - table["MAE (trụ)"] / reference
+    return table
+
+
+def mae_by_fold(predictions: pd.DataFrame) -> pd.DataFrame:
+    rows = {}
+    for fold, part in predictions.groupby("fold"):
+        rows[fold] = {name: mae(part["busy"], part[name] * part["capacity"]) for name in POINT_MODELS}
+    return pd.DataFrame(rows).T
+
+
+def interval_table(predictions: pd.DataFrame) -> pd.DataFrame:
+    """Độ phủ (mục tiêu 80%), độ phủ ở giờ tệ nhất trong ngày, độ rộng trung bình (trụ)."""
+    rows = {}
+    hours = predictions["time"].dt.hour
+    for name, (low, high) in INTERVALS.items():
+        inside = (predictions["rate"] >= predictions[low]) & (predictions["rate"] <= predictions[high])
+        by_hour = inside.groupby(hours).mean()
+        rows[name] = {
+            "Độ phủ": inside.mean(),
+            "Độ phủ giờ tệ nhất": by_hour.min(),
+            "Giờ tệ nhất": int(by_hour.idxmin()),
+            "Độ rộng TB (trụ)": mean_width(predictions[low] * predictions["capacity"],
+                                            predictions[high] * predictions["capacity"]),
+        }
+    return pd.DataFrame(rows).T
+
+
+def coverage_by_fold(predictions: pd.DataFrame) -> pd.DataFrame:
+    rows = {}
+    for fold, part in predictions.groupby("fold"):
+        rows[fold] = {name: coverage(part["rate"], part[low], part[high])
+                      for name, (low, high) in INTERVALS.items()}
+    return pd.DataFrame(rows).T
+
+
+def special_days_table(predictions: pd.DataFrame) -> pd.DataFrame:
+    """Sai số ngày lễ so với ngày thường, và giờ trạm hỏng so với giờ bình thường."""
+    is_holiday = predictions["time"].dt.normalize().isin(HOLIDAYS)
+    groups = {
+        "Ngày thường": ~is_holiday,
+        "Ngày lễ (Tết dương lịch, Tết Nguyên đán)": is_holiday,
+        "Giờ bình thường": ~predictions["stuck"],
+        "Giờ nghi trạm ngừng hoạt động": predictions["stuck"],
+    }
+    rows = {}
+    for name, mask in groups.items():
+        part = predictions[mask]
+        if part.empty:
+            continue
+        rows[name] = {
+            "Số (khu, giờ)": len(part),
+            "MAE giữ nguyên": mae(part["busy"], part["Giữ nguyên lúc dự báo"] * part["capacity"]),
+            "MAE LightGBM": mae(part["busy"], part["q50"] * part["capacity"]),
+            "Độ phủ conformal theo giờ": coverage(part["rate"], part["q10_cqr_hour"], part["q90_cqr_hour"]),
+        }
+    return pd.DataFrame(rows).T
+
+
+def chronos_table(predictions: pd.DataFrame, horizon: int) -> pd.DataFrame | None:
+    """So LightGBM với Chronos-2 trên cùng các (khu, giờ) của tháng đã chạy Chronos."""
+    rows, found = {}, False
+    for path in sorted(PROCESSED_DIR.glob("chronos_*.parquet")):
+        chronos = pd.read_parquet(path)
+        chronos = chronos[chronos["horizon"] == horizon].drop(columns=["horizon"])
+        merged = predictions.merge(chronos, on=["time", "zone"], suffixes=("", "_chronos"))
+        if merged.empty:
+            continue
+        found = True
+        month = path.stem.replace("chronos_", "")
+        capacity, busy = merged["capacity"], merged["busy"]
+        candidates = {
+            "Giữ nguyên lúc dự báo": (merged["Giữ nguyên lúc dự báo"], None, None),
+            "LightGBM (P50, khoảng conformal theo giờ)": (merged["q50"], merged["q10_cqr_hour"],
+                                                          merged["q90_cqr_hour"]),
+            "Chronos-2 zero-shot (P50, khoảng P10-P90)": (merged["q50_chronos"], merged["q10_chronos"],
+                                                          merged["q90_chronos"]),
+        }
+        for name, (point, low, high) in candidates.items():
+            row = {"MAE (trụ)": mae(busy, point * capacity), "RMSE (trụ)": rmse(busy, point * capacity)}
+            if low is not None:
+                row["Độ phủ P10-P90"] = coverage(merged["rate"], low, high)
+                row["Độ rộng TB (trụ)"] = mean_width(low * capacity, high * capacity)
+            rows[f"{name} [{month}]"] = row
+    return pd.DataFrame(rows).T if found else None
+
+
+def placement_tables(data, stuck_wide: pd.DataFrame, fold_names: list[str]) -> dict[str, pd.DataFrame]:
+    """Với mỗi tháng test: quyết định đặt trụ bằng 4 tuần trước đó, chấm điểm bằng cả tháng."""
+    tables = {}
+    for name in fold_names:
+        start = pd.Timestamp(f"{name}-01")
+        end = start + pd.offsets.MonthBegin(1)
+        history = slice(start - pd.Timedelta(days=HISTORY_DAYS), start - pd.Timedelta(hours=1))
+        future = slice(start, end - pd.Timedelta(hours=1))
+        table, _ = compare_plans(data.busy.loc[history], stuck_wide.loc[history],
+                                 data.busy.loc[future], stuck_wide.loc[future],
+                                 data.capacity, N_NEW_PILES)
+        tables[name] = table
+    return tables
+
+
+# ---------------------------------------------------------------- biểu đồ
+
+
+def plot_mae_by_hour(predictions: pd.DataFrame, path: Path) -> None:
+    hours = predictions["time"].dt.hour
+    fig, ax = plt.subplots(figsize=(8, 4))
+    for name in ["Giữ nguyên lúc dự báo", "TB cùng giờ 7 ngày", "LightGBM (P50)"]:
+        error = (predictions["busy"] - predictions[name] * predictions["capacity"]).abs()
+        ax.plot(error.groupby(hours).mean(), marker="o", label=name)
+    ax.set_xlabel("Giờ trong ngày")
+    ax.set_ylabel("MAE (số trụ)")
+    ax.set_title("Sai số dự báo trước 24 giờ, theo giờ trong ngày")
+    ax.set_xticks(range(0, 24, 2))
+    ax.legend()
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+
+
+def plot_coverage_by_hour(predictions: pd.DataFrame, path: Path) -> None:
+    hours = predictions["time"].dt.hour
+    fig, ax = plt.subplots(figsize=(8, 4))
+    for name, (low, high) in INTERVALS.items():
+        inside = (predictions["rate"] >= predictions[low]) & (predictions["rate"] <= predictions[high])
+        ax.plot(inside.groupby(hours).mean() * 100, marker="o", label=name)
+    ax.axhline(80, color="black", linestyle="--", linewidth=1, label="Mục tiêu 80%")
+    ax.set_xlabel("Giờ trong ngày")
+    ax.set_ylabel("% giờ giá trị thật nằm trong khoảng")
+    ax.set_title("Độ phủ của khoảng dự báo P10-P90, theo giờ trong ngày")
+    ax.set_xticks(range(0, 24, 2))
+    ax.legend()
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+
+
+def plot_example_zone(predictions: pd.DataFrame, path: Path) -> str:
+    """Một khu lớn, một tuần trong tháng test cuối: giá trị thật, P50, khoảng conformal."""
+    last = predictions[predictions["fold"] == predictions["fold"].max()]
+    zone = last.groupby("zone")["capacity"].first().idxmax()
+    part = last[last["zone"] == zone].sort_values("time")
+    part = part[part["time"] < part["time"].min() + pd.Timedelta(days=7)]
+    capacity = part["capacity"].iloc[0]
+    fig, ax = plt.subplots(figsize=(10, 4))
+    ax.fill_between(part["time"], part["q10_cqr_hour"] * capacity, part["q90_cqr_hour"] * capacity,
+                    alpha=0.25, label="Khoảng dự báo 80% (conformal)")
+    ax.plot(part["time"], part["q50"] * capacity, label="Dự báo P50")
+    ax.plot(part["time"], part["busy"], color="black", linewidth=1, label="Thực tế")
+    ax.axhline(0.9 * capacity, color="red", linestyle="--", linewidth=1, label="Ngưỡng căng (90%)")
+    ax.set_ylabel("Số trụ đang bận")
+    ax.set_title(f"Khu {zone} ({capacity} trụ): dự báo trước 24 giờ, 1 tuần")
+    ax.legend(loc="lower left", fontsize=8)
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+    return str(zone)
+
+
+# ---------------------------------------------------------------- báo cáo
+
+
+PERCENT_COLUMNS = {"WAPE", "Giảm MAE so với giữ nguyên", "Độ phủ", "Độ phủ giờ tệ nhất", "Precision",
+                   "Recall", "Giảm được", "Độ phủ P10-P90", "Độ phủ conformal theo giờ"}
+
+
+def markdown(table: pd.DataFrame, digits: int = 2, percent: bool = False) -> str:
+    """Bảng markdown dễ đọc: cột tỉ lệ in dạng %, cột số nguyên in không có phần thập phân."""
+    shown = table.copy().astype(object)
+    for column in table.columns:
+        values = pd.to_numeric(table[column], errors="coerce")
+        if percent or column in PERCENT_COLUMNS:
+            shown[column] = [f"{v:.1%}" if pd.notna(v) else "" for v in values]
+        elif values.notna().all() and (values % 1 == 0).all():
+            shown[column] = [f"{int(v):,}" for v in values]
+        else:
+            shown[column] = [f"{v:.{digits}f}" if pd.notna(v) else "" for v in values]
+    return shown.to_markdown()
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--synthetic", action="store_true", help="dùng dữ liệu giả để chạy thử nhanh")
+    args = parser.parse_args()
+
+    if args.synthetic:
+        data = make_synthetic_urbanev(n_zones=20, n_days=181, seed=0)
+        reports_dir = ROOT / "reports" / "synthetic"
+        params = {"n_estimators": 100}
+    else:
+        data = load_urbanev()
+        reports_dir = ROOT / "reports"
+        params = None
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+
+    stuck_wide = stuck_full_mask(data.busy, data.capacity)
+    stuck = stuck_long(data.busy, data.capacity)
+
+    lines = ["# Kết quả EV Charge (tự sinh bởi `python -m src.run_backtest`, đừng sửa tay)", ""]
+    if args.synthetic:
+        lines += ["> **DỮ LIỆU GIẢ**: chỉ để kiểm tra code chạy được. Các con số dưới đây KHÔNG có ý nghĩa.",
+                  ""]
+    lines += [
+        f"Dữ liệu: {len(data.zones)} khu, {int(data.capacity.sum()):,} trụ, "
+        f"{data.busy.index[0]:%d/%m/%Y} – {data.busy.index[-1]:%d/%m/%Y}, theo giờ.",
+        "Backtest: mỗi tháng test (12/2022, 1/2023, 2/2023) dùng model train trên dữ liệu trước đó, "
+        "14 ngày ngay trước tháng test để hiệu chỉnh conformal.",
+        "",
+        "## 1. Chất lượng dữ liệu: giờ 'đầy' đáng ngờ",
+        "",
+    ]
+    full_hours = int(data.busy.ge(data.capacity, axis=1).sum().sum())
+    stuck_hours = int(stuck_wide.sum().sum())
+    summary = describe_stuck(data.busy, data.capacity)
+    lines += [
+        f"- Tổng số (khu, giờ) đầy 100%: {full_hours:,}",
+        f"- Trong đó thuộc chuỗi đầy liên tục >= 24 giờ (nghi trạm ngừng hoạt động): {stuck_hours:,} "
+        f"({stuck_hours / max(full_hours, 1):.0%}), nằm ở {int((summary['stuck_hours'] > 0).sum())} khu.",
+        "",
+        markdown(summary.head(10).rename(columns=STUCK_COLUMNS)),
+        "",
+    ]
+
+    saved = {}
+    for horizon in HORIZONS:
+        predictions, models = run_all_folds(data, horizon, params)
+        predictions = predictions.merge(stuck, on=["time", "zone"], how="left")
+        predictions["stuck"] = predictions["stuck"].fillna(False).astype(bool)
+        saved[horizon] = predictions
+
+        lines += [f"## 2.{HORIZONS.index(horizon) + 1}. Dự báo trước {horizon} giờ", ""]
+        lines += ["### Dự báo điểm (cả 3 tháng test)", "", markdown(point_table(predictions)), ""]
+        lines += ["### MAE (trụ) theo tháng test", "", markdown(mae_by_fold(predictions)), ""]
+        lines += ["### Khoảng dự báo 80% (P10-P90)", "", markdown(interval_table(predictions)), ""]
+        lines += ["### Độ phủ theo tháng test", "", markdown(coverage_by_fold(predictions), percent=True), ""]
+
+        chronos = chronos_table(predictions, horizon)
+        if chronos is not None:
+            lines += ["### So với model nền tảng Chronos-2 (không train)", "", markdown(chronos), ""]
+
+        if horizon == 24:
+            lines += ["### Ngày lễ và giờ trạm hỏng", "", markdown(special_days_table(predictions)), ""]
+            importance = feature_importance(models[0.5], feature_columns(horizon)).to_frame("% độ lợi (gain)")
+            lines += ["### Đặc trưng quan trọng (model P50, tháng test cuối)", "",
+                      markdown(importance, 1), ""]
+            lines += ["## 3. Cảnh báo khu sắp căng (>= 90% trụ bận), trước 24 giờ", "",
+                      "Không tính các giờ nghi trạm ngừng hoạt động.", "",
+                      markdown(compare_alert_rules(predictions)), ""]
+
+            plot_mae_by_hour(predictions, reports_dir / "mae_by_hour.png")
+            plot_coverage_by_hour(predictions, reports_dir / "coverage_by_hour.png")
+            zone = plot_example_zone(predictions, reports_dir / "example_zone.png")
+            lines += ["![MAE theo giờ](mae_by_hour.png)", "", "![Độ phủ theo giờ](coverage_by_hour.png)", "",
+                      f"![Ví dụ khu {zone}](example_zone.png)", ""]
+
+    lines += [f"## 4. Có thêm {N_NEW_PILES} trụ, đặt ở đâu?", "",
+              f"Quyết định dựa trên {HISTORY_DAYS} ngày trước tháng, chấm điểm bằng số (khu, giờ) căng "
+              "trong cả tháng (không tính giờ trạm hỏng; giả định nhu cầu không đổi khi thêm trụ).", ""]
+    for name, table in placement_tables(data, stuck_wide, sorted(saved[24]["fold"].unique())).items():
+        lines += [f"### Tháng {name}", "", markdown(table), ""]
+
+    (reports_dir / "results.md").write_text("\n".join(lines), encoding="utf-8")
+    if not args.synthetic:
+        columns = ["time", "zone", "capacity", "busy", "rate", "fold", "stuck", "Giữ nguyên lúc dự báo",
+                   "Cùng giờ tuần trước", "q10", "q50", "q90", "q10_cqr_hour", "q90_cqr_hour"]
+        saved[24][columns].to_parquet(PROCESSED_DIR / "predictions_h24.parquet", index=False)
+    print(f"Xong. Xem {reports_dir / 'results.md'}")
+
+
+if __name__ == "__main__":
+    np.seterr(all="ignore")
+    main()
