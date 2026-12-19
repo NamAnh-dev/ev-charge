@@ -1,6 +1,200 @@
-# EV Charge: dự báo trạm sạc xe điện quá tải
+# EV Charge: ngày mai trạm sạc nào sẽ quá tải?
 
-> Đang làm. Dữ liệu: UrbanEV (Thâm Quyến, Trung Quốc), **không phải dữ liệu Việt Nam**.
+> **Dự báo tốt hơn chưa chắc ra quyết định tốt hơn.** Trên 275 khu, 17.532 trụ sạc ở Thâm Quyến (bộ dữ liệu mở
+> UrbanEV), model LightGBM dự báo trước 24 giờ tốt hơn baseline 9,6%, nhưng khi dùng nó để cảnh báo "ngày mai
+> khu nào quá tải" thì lại **thua một quy tắc đơn giản**. Project tìm ra vì sao, sửa đúng chỗ, phát hiện **hơn
+> một nửa số giờ "đầy" là trạm hỏng** chứ không phải đông khách, và so với **Chronos-2**, model nền tảng của Amazon
+> dùng ngay không cần train. Dữ liệu là của Trung Quốc, **không phải dữ liệu Việt Nam**.
 
-Dự báo tỉ lệ trụ sạc đang bận của 275 khu ở Thâm Quyến, trước 24 giờ, kèm khoảng dự báo,
-rồi dùng dự báo để cảnh báo khu sắp quá tải và chọn chỗ đặt thêm trụ.
+**Trạng thái:** bản hoàn chỉnh đầu tiên, viết hoàn toàn bằng Python. Đã đo trên dữ liệu thật (backtest 3 tháng),
+50 test, `ruff` không báo lỗi. Có app Streamlit 3 tab.
+
+## Kết quả chính (3 tháng test 12/2022 – 2/2023, model chưa từng thấy tháng đó)
+
+**1. Dự báo trước 24 giờ: thắng baseline cả 3 tháng, nhưng không nhiều, và thua vào dịp Tết.**
+
+| Cách dự báo (275 khu, mọi giờ) | Sai số TB (trụ) | WAPE* | So với "giữ nguyên" |
+| --- | ---: | ---: | ---: |
+| Giữ nguyên: ngày mai giờ này = hôm nay giờ này | 3,04 | 17,2% | |
+| Cùng giờ tuần trước | 4,21 | 23,9% | tệ hơn 39% |
+| Trung bình cùng giờ 7 ngày | 3,19 | 18,1% | tệ hơn 5% |
+| **LightGBM (P50), một model cho mọi khu** | **2,75** | **15,6%** | **tốt hơn 9,6%** |
+<!-- CHRONOS -->
+
+\* WAPE = tổng sai số / tổng số trụ bận: không bị khu lớn chi phối như sai số tính bằng trụ.
+
+- Tốt hơn ở **cả 3 tháng** (16%, 6%, 6%), chủ yếu vào **ban ngày 8–19 giờ** khi nhu cầu biến động; ban đêm ngang nhau.
+- **Ngày lễ** (Tết dương lịch, Tết Nguyên đán): "giữ nguyên" thắng model (2,46 so với 2,62 trụ). Ghi lại, không giấu.
+- **Khoảng dự báo 80%** chứa giá trị thật **79,8%** số giờ ngay khi chưa hiệu chỉnh; conformal chỉ đưa lên 80,2–80,5%.
+  Ở dự báo trước 1 giờ, khoảng gốc quá rộng (phủ 83,8%), conformal thu hẹp lại nhưng hơi thiếu (78,7%) vì tháng test
+  khác 14 ngày hiệu chỉnh. Kết luận: với model này, conformal **không cần cho vận hành**; giữ lại như một bước
+  **kiểm tra** khoảng dự báo có đáng tin không.
+
+![Sai số theo giờ trong ngày](reports/mae_by_hour.png)
+
+**2. Cảnh báo "ngày mai khu nào căng": model hồi quy tốt về trung bình nhưng KHÔNG giỏi bắt sự kiện hiếm.**
+
+Mỗi tối chọn k khu để cảnh báo (trung bình 7,5 khu căng mỗi ngày; căng = ít nhất 1 giờ có >= 90% trụ bận).
+Mọi cách được chấm trên **cùng** các (ngày, khu), cùng định nghĩa "căng":
+
+| Cách xếp hạng khu | PR-AUC | Precision / Recall (k = 5) | Precision / Recall (k = 8) |
+| --- | ---: | ---: | ---: |
+| Hôm qua bận cao nhất bao nhiêu | 0,50 | 62,9% / 42,1% | 54,2% / 57,9% |
+| 7 ngày qua căng bao nhiêu giờ | 0,61 | 64,4% / 43,1% | 55,1% / 59,0% |
+| Model hồi quy theo giờ: P90 cao nhất của ngày | 0,48 | 54,0% / 36,1% | 47,8% / 51,1% |
+| **Model phân loại theo ngày** | **0,69** | **71,3% / 47,7%** | **59,4% / 63,6%** |
+
+- Model hồi quy (bảng 1) thua cả quy tắc đơn giản: nó tối ưu sai số **trung bình**, còn giờ căng chỉ chiếm ~1%.
+- Đặt lại đúng câu hỏi của người vận hành (theo ngày, có / không) thì model mới thắng, ở **cả 3 tháng**
+  (PR-AUC 0,66 / 0,79 / 0,66 so với 0,60 / 0,65 / 0,63 của quy tắc "7 ngày qua").
+- Nói thẳng: với k = 8, model chỉ hơn quy tắc "7 ngày qua" khoảng **0,3 khu đúng mỗi ngày**. Cần đơn giản thì
+  quy tắc đó đã đủ tốt; model đáng dùng hơn khi đội vận hành chỉ xử lý được ít khu (k = 5: 71% so với 64%).
+
+**3. Dữ liệu bẩn làm sai quyết định, nhưng chỉ khi nguồn lực ít.**
+
+Trong UrbanEV, "bận" gồm cả trụ hỏng. **56%** số (khu, giờ) "đầy 100%" nằm trong các chuỗi đầy liên tục >= 24 giờ,
+ở 9 khu. Bằng chứng đó là trạm hỏng chứ không phải đông khách:
+
+- Các lần đầy hoặc rất ngắn (83% chỉ 1 giờ) hoặc kéo dài nhiều ngày; chỉ 15 lần dài 13–48 giờ. Ngưỡng 12, 24 hay
+  48 giờ cho kết luận gần như nhau (58%, 56%, 54% số giờ đầy).
+- Khu 890: trước đó trung bình chỉ 16% trụ bận, gần như không bao giờ đầy, rồi **đầy 100% gần như suốt 85 ngày**
+  (1.984 / 2.040 giờ, lần dài nhất 41 ngày liền), cả 3 giờ sáng lẫn giữa trưa.
+
+Khi đặt thêm trụ (quyết định bằng 4 tuần trước, chấm bằng tháng sau, cộng 3 tháng; thử cả 3 mức):
+
+| Mỗi tháng thêm | Cách đặt | Trụ vào khu nghi hỏng | Trụ đặt đúng chỗ* | Giờ căng giảm** |
+| --- | --- | ---: | ---: | ---: |
+| 10 trụ | Chia theo số trụ đang có | 0 / 30 | 13% | 0% |
+| 10 trụ | Theo 4 tuần trước, **chưa lọc** trạm hỏng | 16 / 30 | 83% | 29% |
+| 10 trụ | Theo 4 tuần trước, **đã lọc** trạm hỏng | 0 / 30 | **97%** | **40%** |
+| 25 trụ | chưa lọc / đã lọc | 18 / 8 (trên 75) | 92% / 92% | 65% / 65% |
+| 100 trụ | chưa lọc / đã lọc | giống hệt nhau | 74% | 87% |
+
+\* % trụ mới nằm ở khu thật sự có giờ căng tháng đó (không cần giả định).
+\*\* Giả định nhu cầu không đổi khi thêm trụ; **lạc quan**, vì khi khu đầy dữ liệu không ghi lại khách phải bỏ đi.
+
+Lọc trạm hỏng chỉ tạo khác biệt khi trụ **ít** (10 trụ: một nửa số trụ bị phí). Khi trụ nhiều, cả hai cách đều phủ
+hết các khu cần, nên kết quả như nhau.
+
+Chi tiết đầy đủ: [`reports/results.md`](reports/results.md).
+
+## Cách hoạt động
+
+```
+UrbanEV (giờ x khu) ──► kiểm tra chất lượng ──► đặc trưng (chỉ dùng dữ liệu đến lúc ra dự báo)
+                         (trạm "đầy" 24 giờ liền                │
+                          = nghi ngừng hoạt động)               ▼
+                                          LightGBM phân vị P10 / P50 / P90 (một model cho mọi khu)
+                                                                │
+                                          conformal: nới / thu khoảng cho đúng 80% (học trên 14 ngày)
+                                                                │
+                      ┌─────────────────────────────────────────┼──────────────────────────┐
+                      ▼                                         ▼                          ▼
+          cảnh báo khu sắp căng                     so với Chronos-2 zero-shot     đặt thêm N trụ ở đâu
+          (P90 >= 90%, trước 24 giờ)                (cùng tháng, cùng khu, giờ)    (tham lam, chấm bằng tháng sau)
+```
+
+- **Một model chung** cho 275 khu, dự báo **tỉ lệ** trụ bận (khu 4 trụ và khu 373 trụ so được với nhau),
+  trọng số = số trụ. Thử thêm mã khu làm đặc trưng: model **tệ hơn** (học thuộc từng khu), nên bỏ.
+- **Chống rò rỉ dữ liệu:** dự báo cho giờ `t` chỉ dùng dữ liệu đến `t - 24`: khu lân cận lấy lúc ra dự báo,
+  giá điện lấy cùng giờ hôm qua, không dùng thời tiết tương lai. Có test đổi toàn bộ dữ liệu tương lai rồi
+  kiểm tra đặc trưng không đổi.
+- **Backtest theo tháng:** test lần lượt 12/2022, 1/2023 (có Tết Nguyên đán), 2/2023; model chỉ học dữ liệu
+  trước đó; 14 ngày ngay trước tháng test dùng để hiệu chỉnh khoảng.
+- **Dự báo khoảng:** LightGBM học phân vị bằng hàm mất mát pinball; conformal (CQR) đo khoảng lệch trên
+  14 ngày hiệu chỉnh rồi nới hoặc thu khoảng, có bản một margin chung và bản một margin cho mỗi giờ trong ngày.
+- **Chronos-2** (120 triệu tham số, Apache-2.0): đưa 1 tuần lịch sử của mỗi khu, lấy P10/P50/P90 cho 24 giờ tới,
+  chạy cuốn chiếu từng giờ trong tháng 2/2023 với đúng quy tắc chỉ dùng dữ liệu đến lúc ra dự báo.
+
+## Chạy thử
+
+```powershell
+cd ev-charge
+pip install -r requirements.txt
+python -m src.download                      # tải 9 file UrbanEV (~50 MB, giấy phép CC0)
+python -m src.run_backtest                  # khoảng 15 phút, ghi reports/results.md
+python -m streamlit run app/streamlit_app.py
+```
+
+Tuỳ chọn, so với Chronos-2 (tải thêm ~460 MB trọng số, chạy CPU gần 1 giờ cho một tháng):
+
+```powershell
+pip install -r requirements-chronos.txt
+python -m src.run_chronos --month 2023-02
+python -m src.run_backtest                  # chạy lại để thêm bảng so sánh vào report
+```
+
+Chỉ muốn thử code mà không tải dữ liệu: `python -m src.run_backtest --synthetic` (dữ liệu giả, số liệu không có ý nghĩa).
+
+Giao diện có 3 tab:
+- **Ngày mai khu nào căng?** chọn một ngày, xem khu được cảnh báo, khu nào thật sự căng, bản đồ.
+- **Xem một khu:** thực tế, dự báo P50 và khoảng 80% trong một tuần.
+- **Đặt thêm trụ:** kéo số trụ mới, so các cách đặt (chia đều, theo lịch sử chưa lọc / đã lọc trạm hỏng).
+
+## Cấu trúc
+
+| File | Làm gì |
+| --- | --- |
+| `src/data.py` | Đọc UrbanEV, cộng số trụ theo khu, kiểm tra các bảng khớp nhau, duỗi bảng rộng thành bảng dài |
+| `src/quality.py` | Tìm giờ "đầy" đáng ngờ: đầy 100% liên tục >= 24 giờ |
+| `src/features.py` | Đặc trưng trễ, trung bình cùng giờ 7 ngày, khu lân cận, toàn thành phố, giá, lịch, ngày lễ |
+| `src/model.py` | 3 baseline không cần học, LightGBM phân vị, độ quan trọng đặc trưng |
+| `src/conformal.py` | Hiệu chỉnh khoảng dự báo (CQR), margin chung hoặc theo giờ |
+| `src/backtest.py` | Chia fold theo tháng, train → hiệu chỉnh → dự báo tháng test |
+| `src/alerts.py` | So các quy tắc cảnh báo khu sắp căng (precision, recall) |
+| `src/placement.py` | Chọn chỗ đặt N trụ mới (tham lam), so với các cách khác |
+| `src/foundation.py`, `src/run_chronos.py` | Dự báo cuốn chiếu bằng Chronos-2 |
+| `src/run_backtest.py` | Chạy toàn bộ, ghi `reports/results.md` và biểu đồ |
+| `src/synthetic.py` | Dữ liệu giả cùng định dạng, cho test và CI |
+| `app/streamlit_app.py` | Giao diện 3 tab |
+| `tests/` | 50 test: leakage, conformal, quyết định tính tay được, Chronos với model giả, AppTest |
+| `study_vi/DOC_TRUOC.md` | Khái niệm cần nắm, bẫy thường gặp, câu hỏi phỏng vấn |
+
+## An toàn và dữ liệu
+
+- Dữ liệu UrbanEV ở mức **khu** (gộp nhiều trạm), không có thông tin cá nhân người lái xe.
+- Giấy phép dữ liệu **CC0** (dùng tự do). Thư mục `data/` không đưa lên GitHub cho nhẹ; tải lại bằng `src.download`.
+- Model Chronos-2 giấy phép Apache-2.0, tải từ Hugging Face khi cần.
+
+## Giới hạn đã biết (đọc trước khi tin số liệu)
+
+- **Không phải dữ liệu Việt Nam.** Thâm Quyến 2022–2023, chỉ 6 tháng (chưa thấy mùa hè, chưa thấy xu hướng năm).
+- "Bận" trong dữ liệu gồm cả trụ hỏng; quy tắc "đầy 24 giờ liền = trạm hỏng" là suy đoán hợp lý, chưa được
+  nhóm tác giả xác nhận.
+- **Nhu cầu bị cắt ngọn:** khi khu đầy, khách đi chỗ khác và dữ liệu không ghi lại. Bài toán đặt trụ giả định
+  nhu cầu không đổi khi thêm trụ, nên lợi ích ở các khu hay đầy có thể bị đánh giá thấp.
+- Model không được train lại trong tháng test; ngoài đời nên train lại mỗi tuần.
+- Chronos-2 chỉ chạy cho 1 tháng (2/2023) vì chậm trên CPU; dùng 1 tuần lịch sử, không dùng giá điện.
+- Ngày 1–2/11/2022 cả thành phố tụt mạnh không rõ lý do; để nguyên, không sửa.
+
+## Bước tiếp theo
+
+1. Thử **Chronos-3** (Amazon ra ngày 6/12/2026, nhẹ hơn, có thể chạy hết 3 tháng) và Chronos-2 có giá điện
+   làm biến phụ (covariate).
+2. Viết bài toán đặt trụ thành quy hoạch nguyên (integer programming) có ràng buộc diện tích, khoảng cách.
+3. Áp dụng cho Việt Nam: cần dữ liệu trạng thái trụ theo giờ; trạm dừng nghỉ cao tốc dịp Tết là trường hợp
+   giống "ngày lễ" trong dữ liệu này.
+
+## Tóm tắt tiếng Anh
+
+Day-ahead forecasting of EV charging-pile occupancy for 275 zones (17,532 piles) in Shenzhen, using the open
+UrbanEV dataset (not Vietnamese data). A single global LightGBM quantile model (P10/P50/P90) with leakage-safe
+features, conformal calibration and a monthly rolling backtest (Dec 2022 – Feb 2023). Results: the model beats
+"same as yesterday" by 9.6% MAE (2.75 vs 3.04 piles) in all three test months, but loses during the Lunar New Year;
+80% intervals cover 79.8–80.5%. For the operational question "which zones will be congested tomorrow?", the hourly
+regression model does **not** beat simple rules (PR-AUC 0.48 vs 0.50); a day-level classifier does (0.69, best in
+every month). 56% of "100% full" hours come from zones stuck at full for over 24 hours (likely broken stations);
+ignoring this wastes 16 of 30 new piles on broken zones when piles are scarce. <!-- CHRONOS_EN -->
+Python, 50 tests, Streamlit app.
+
+## Nguồn
+
+- Dữ liệu: Li et al. (2025), *UrbanEV: An Open Benchmark Dataset for Urban Electric Vehicle Charging Demand
+  Prediction*, Scientific Data 12, 523. [GitHub](https://github.com/IntelligentSystemsLab/UrbanEV) (CC0).
+- Chronos-2 trên dữ liệu giao thông: Yanes-Pulido & Rodrigues (2026), [arXiv 2602.24238](https://arxiv.org/abs/2602.24238).
+- Conformal: Romano et al. (2019), *Conformalized Quantile Regression*; Angelopoulos & Bates,
+  [A Gentle Introduction to Conformal Prediction](https://arxiv.org/abs/2107.07511).
+
+## Giấy phép
+
+Code dùng giấy phép [MIT](LICENSE). Dữ liệu và model bên thứ ba giữ giấy phép riêng của nguồn gốc.
