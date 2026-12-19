@@ -9,6 +9,7 @@ import pandas as pd
 
 FULL_RATE = 0.9          # từ 90% trụ bận trở lên: tài xế đến dễ phải chờ, coi là "căng"
 STUCK_MIN_HOURS = 24     # đầy 100% liên tục từ 24 giờ trở lên: nghi trạm ngừng hoạt động
+FROZEN_MIN_HOURS = 24    # số trụ bận không đổi suốt từ 24 giờ trở lên: nghi dữ liệu bị điền bù
 
 
 def run_lengths(flags: pd.Series) -> pd.Series:
@@ -28,6 +29,18 @@ def stuck_full_mask(
     """True ở các (giờ, khu) thuộc một chuỗi đầy 100% kéo dài ít nhất min_hours giờ."""
     full = busy.ge(capacity, axis=1)
     return full.apply(lambda column: run_lengths(column) >= min_hours)
+
+
+def frozen_mask(busy: pd.DataFrame, min_hours: int = FROZEN_MIN_HOURS) -> pd.DataFrame:
+    """True ở các (giờ, khu) mà số trụ bận KHÔNG ĐỔI so với giờ trước, liên tục ít nhất min_hours giờ.
+
+    Ngoài đời, một khu 20 trụ gần như không thể giữ đúng một con số suốt cả ngày đêm. Nhóm tác giả UrbanEV
+    ghi rằng giá trị thiếu được điền bằng giá trị trước đó (forward fill), nên các đoạn "đứng yên" dài
+    nhiều khả năng là lúc mất dữ liệu. Ở các đoạn này, cách "giữ nguyên" đúng gần như tuyệt đối,
+    nên phải đo riêng, nếu không baseline sẽ trông mạnh hơn thực tế.
+    """
+    unchanged = busy.diff().eq(0)
+    return unchanged.apply(lambda column: run_lengths(column) >= min_hours)
 
 
 def stuck_long(busy: pd.DataFrame, capacity: pd.Series, min_hours: int = STUCK_MIN_HOURS) -> pd.DataFrame:

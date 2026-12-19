@@ -5,12 +5,13 @@ Người vận hành dùng cảnh báo để: báo tài xế qua app, điều xe
 Họ chỉ xử lý được K khu mỗi ngày, nên câu hỏi là: **xếp hạng khu nào lên đầu?**
 
 Bài học của project (xem README): model hồi quy dự báo số trụ theo giờ tốt hơn baseline về sai số
-trung bình, nhưng KHÔNG tốt hơn quy tắc "hôm qua căng thì mai căng" ở việc bắt sự kiện hiếm này.
+trung bình, nhưng KHÔNG tốt hơn các quy tắc đơn giản ở việc bắt sự kiện hiếm này.
 Đặt lại đúng câu hỏi (theo ngày, phân loại có / không) và thêm đặc trưng "7 ngày qua căng bao nhiêu giờ"
 thì model mới thắng rõ.
 
-Các ngày khu nghi ngừng hoạt động (đầy 100% liên tục >= 24 giờ) bị bỏ khỏi train và đo:
-đó là việc của đội sửa chữa, không phải dự báo nhu cầu.
+Các ngày khu nghi ngừng hoạt động (đầy 100% liên tục >= 24 giờ) hoặc dữ liệu "đứng yên" (nghi bị điền bù,
+xem src/quality.py) bị bỏ khỏi train và đo: đó là việc của đội sửa chữa / đội dữ liệu,
+không phải dự báo nhu cầu.
 """
 
 import lightgbm as lgb
@@ -49,7 +50,9 @@ CLASSIFIER_PARAMS = {
 }
 
 
-def daily_table(data: UrbanEV, stuck: pd.DataFrame, threshold: float = FULL_RATE) -> pd.DataFrame:
+def daily_table(
+    data: UrbanEV, stuck: pd.DataFrame, frozen: pd.DataFrame | None = None, threshold: float = FULL_RATE
+) -> pd.DataFrame:
     """Bảng (ngày, khu): đặc trưng tính đến HẾT HÔM QUA, mục tiêu = hôm nay có giờ căng không.
 
     Mọi đặc trưng theo ngày đều `shift(1)` trở lên: chỉ dùng dữ liệu của những ngày đã qua.
@@ -72,6 +75,8 @@ def daily_table(data: UrbanEV, stuck: pd.DataFrame, threshold: float = FULL_RATE
         "is_tight": (tight_hours > 0).astype(int),
         "stuck_today": stuck.groupby(day).sum() > 0,
     }
+    if frozen is not None:     # ngày có giờ dữ liệu đứng yên cũng bị bỏ khỏi train và đo
+        wide["stuck_today"] = wide["stuck_today"] | (frozen.groupby(day).sum() > 0)
     city_mean = rate.groupby(day).mean().mean(axis=1).shift(1)
 
     parts = []

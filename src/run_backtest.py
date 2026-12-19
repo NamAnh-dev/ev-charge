@@ -32,6 +32,7 @@ from src.model import feature_importance  # noqa: E402
 from src.placement import add_rates, compare_plans  # noqa: E402
 from src.quality import (  # noqa: E402
     describe_stuck,
+    frozen_mask,
     full_run_lengths,
     stuck_full_mask,
     stuck_long,
@@ -121,13 +122,15 @@ def coverage_by_fold(predictions: pd.DataFrame) -> pd.DataFrame:
 
 
 def special_days_table(predictions: pd.DataFrame) -> pd.DataFrame:
-    """Sai số ngày lễ so với ngày thường, và giờ trạm hỏng so với giờ bình thường."""
+    """Sai số ngày lễ so với ngày thường, và giờ dữ liệu đứng yên / trạm hỏng so với giờ bình thường."""
     is_holiday = predictions["time"].dt.normalize().isin(HOLIDAYS)
+    normal_data = ~predictions["frozen"]
     groups = {
-        "Ngày thường": ~is_holiday,
-        "Ngày lễ (Tết dương lịch, Tết Nguyên đán)": is_holiday,
-        "Giờ bình thường": ~predictions["stuck"],
-        "Giờ nghi trạm ngừng hoạt động": predictions["stuck"],
+        "Ngày thường (giờ dữ liệu bình thường)": ~is_holiday & normal_data,
+        "Ngày lễ: Tết dương lịch, Tết Nguyên đán (giờ dữ liệu bình thường)": is_holiday & normal_data,
+        "Giờ dữ liệu bình thường": ~predictions["frozen"],
+        "Giờ dữ liệu đứng yên >= 24 giờ (nghi điền bù)": predictions["frozen"],
+        "Trong đó: giờ nghi trạm ngừng hoạt động (đầy 100%)": predictions["stuck"],
     }
     rows = {}
     for name, mask in groups.items():
@@ -208,7 +211,7 @@ def plot_mae_by_hour(predictions: pd.DataFrame, path: Path) -> None:
         ax.plot(error.groupby(hours).mean(), marker="o", label=name)
     ax.set_xlabel("Giờ trong ngày")
     ax.set_ylabel("MAE (số trụ)")
-    ax.set_title("Sai số dự báo trước 24 giờ, theo giờ trong ngày")
+    ax.set_title("Sai số dự báo trước 24 giờ theo giờ trong ngày (giờ dữ liệu bình thường)")
     ax.set_xticks(range(0, 24, 2))
     ax.legend()
     ax.grid(alpha=0.3)
@@ -299,6 +302,8 @@ def main() -> None:
 
     stuck_wide = stuck_full_mask(data.busy, data.capacity)
     stuck = stuck_long(data.busy, data.capacity)
+    frozen_wide = frozen_mask(data.busy)
+    frozen = frozen_wide.reset_index().melt(id_vars="time", var_name="zone", value_name="frozen")
 
     lines = ["# Kết quả EV Charge (tự sinh bởi `python -m src.run_backtest`, đừng sửa tay)", ""]
     if args.synthetic:
@@ -335,6 +340,18 @@ def main() -> None:
         "",
         markdown(threshold_sensitivity(data.busy, data.capacity)),
         "",
+        "### Dữ liệu 'đứng yên': số trụ bận không đổi suốt >= 24 giờ",
+        "",
+        f"{int(frozen_wide.sum().sum()):,} (khu, giờ) = {frozen_wide.to_numpy().mean():.1%} dữ liệu, "
+        f"ở {int(frozen_wide.any().sum())} khu, ở mọi mức (kể cả 0). Ngoài đời gần như không thể; "
+        "nhóm tác giả "
+        "ghi rằng giá trị thiếu được điền bằng giá trị trước đó, nên đây nhiều khả năng là lúc mất dữ liệu. "
+        "Trên các giờ này, 'giữ nguyên' đúng gần như tuyệt đối, nên bảng chính ở mục 2 chỉ chấm trên "
+        "**giờ dữ liệu bình thường** (bảng 'mọi giờ' để đối chiếu).",
+        "",
+        markdown(frozen_wide.mean(axis=1).groupby(frozen_wide.index.to_period("M")).mean()
+                 .rename_axis("Tháng").to_frame("% (khu, giờ) đứng yên"), percent=True),
+        "",
     ]
 
     saved = {}
@@ -352,35 +369,45 @@ def main() -> None:
             if not args.synthetic:
                 predictions.to_parquet(cache, index=False)
                 importance.to_csv(importance_path)
+        predictions = predictions.drop(columns=["frozen"], errors="ignore").merge(
+            frozen, on=["time", "zone"], how="left")
+        predictions["frozen"] = predictions["frozen"].fillna(False).astype(bool)
         saved[horizon] = predictions
+        clean = predictions[~predictions["frozen"]]
 
         lines += [f"## 2.{HORIZONS.index(horizon) + 1}. Dự báo trước {horizon} giờ", ""]
-        lines += ["### Dự báo điểm (cả 3 tháng test)", "", markdown(point_table(predictions)), ""]
-        lines += ["### MAE (trụ) theo tháng test", "", markdown(mae_by_fold(predictions)), ""]
-        lines += ["### Khoảng dự báo 80% (P10-P90)", "", markdown(interval_table(predictions)), ""]
-        lines += ["### Độ phủ theo tháng test", "", markdown(coverage_by_fold(predictions), percent=True), ""]
+        lines += ["### Dự báo điểm, giờ dữ liệu bình thường (cả 3 tháng test)", "",
+                  markdown(point_table(clean)), ""]
+        lines += ["### Dự báo điểm, mọi giờ (kể cả dữ liệu đứng yên)", "",
+                  markdown(point_table(predictions)), ""]
+        lines += ["### MAE (trụ) theo tháng test, giờ bình thường", "", markdown(mae_by_fold(clean)), ""]
+        lines += ["### Khoảng dự báo 80% (P10-P90), giờ bình thường", "", markdown(interval_table(clean)), ""]
+        lines += ["### Độ phủ theo tháng test, giờ bình thường", "",
+                  markdown(coverage_by_fold(clean), percent=True), ""]
 
-        chronos = chronos_table(predictions, horizon)
+        chronos = chronos_table(clean, horizon)
         if chronos is not None:
             lines += ["### So với model nền tảng Chronos-2 (không train)", "", markdown(chronos), ""]
 
         if horizon == 24:
-            lines += ["### Ngày lễ và giờ trạm hỏng", "", markdown(special_days_table(predictions)), ""]
+            lines += ["### Ngày lễ, dữ liệu đứng yên, trạm hỏng", "",
+                      markdown(special_days_table(predictions)), ""]
             lines += ["### Đặc trưng quan trọng (model P50, tháng test cuối)", "",
                       markdown(importance, 1), ""]
 
-            plot_mae_by_hour(predictions, reports_dir / "mae_by_hour.png")
-            plot_coverage_by_hour(predictions, reports_dir / "coverage_by_hour.png")
+            plot_mae_by_hour(clean, reports_dir / "mae_by_hour.png")
+            plot_coverage_by_hour(clean, reports_dir / "coverage_by_hour.png")
             zone = plot_example_zone(predictions, reports_dir / "example_zone.png")
             lines += ["![MAE theo giờ](mae_by_hour.png)", "", "![Độ phủ theo giờ](coverage_by_hour.png)", "",
                       f"![Ví dụ khu {zone}](example_zone.png)", ""]
 
     months = sorted(saved[24]["fold"].unique())
-    scored = alert_scores(daily_table(data, stuck_wide), months, hourly_predictions=saved[24])
+    scored = alert_scores(daily_table(data, stuck_wide, frozen_wide), months, hourly_predictions=saved[24])
     lines += ["## 3. Cảnh báo: tối nay dự báo khu nào ngày mai sẽ căng (>= 90% trụ bận ít nhất 1 giờ)", "",
               f"Mỗi tháng test train lại model phân loại trên các ngày trước đó. Trung bình "
               f"{scored.groupby('day')['is_tight'].sum().mean():.1f} khu căng mỗi ngày. "
-              "k = số khu được cảnh báo mỗi ngày. Không tính các ngày khu nghi ngừng hoạt động.", "",
+              "k = số khu được cảnh báo mỗi ngày. Không tính các ngày khu nghi ngừng hoạt động hoặc "
+              "dữ liệu đứng yên.", "",
               markdown(compare_alerts(scored)), ""]
 
     lines += ["## 4. Có thêm trụ, đặt ở đâu?", "",
