@@ -112,6 +112,13 @@ nhiều giờ căng nhất (tính trên 4 tuần trước), rồi chấm điểm
   thiết kế đặc trưng.
 - Bài báo năm 2026 (Yanes-Pulido và Rodrigues, arXiv 2602.24238) đã thử Chronos-2 trên UrbanEV và thấy nó
   tốt hơn nhiều so với "giữ nguyên"; project này kiểm tra lại với LightGBM làm đối thủ.
+- Kết quả tháng 2/2023: trước 24 giờ, Chronos-2 **ngang** LightGBM (sai số TB 2,71 so với 2,76 trụ, nhưng RMSE
+  tệ hơn và khoảng 80% chỉ phủ 77%); trước 1 giờ, Chronos-2 **thắng rõ** (1,05 so với 1,19).
+- **Lấy trung bình hai model** cho 2,63: tốt hơn cả hai. Vì sao? Hai model sai theo kiểu khác nhau (LightGBM
+  dựa vào đặc trưng cùng giờ các ngày trước, Chronos-2 nhìn cả hình dạng chuỗi 1 tuần), nên lỗi một phần
+  triệt tiêu nhau. Đây là ý tưởng của **ensemble**. Cẩn thận: mới thử trên 1 tháng, cần kiểm tra thêm.
+- Điều mình học được: model nền tảng không thay được hiểu biết về dữ liệu (nó vẫn "dự báo" trạm hỏng là đầy),
+  nhưng là một **baseline rất mạnh**, nên luôn thử trước khi tự xây model phức tạp.
 
 ## 9. Bài tập nhỏ
 
