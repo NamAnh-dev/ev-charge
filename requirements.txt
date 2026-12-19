@@ -1,0 +1,11 @@
+# Thư viện cho EV Charge
+pandas>=2.0
+numpy>=1.26
+scikit-learn>=1.4
+lightgbm>=4.0
+pyarrow>=14      # lưu bảng dự báo dạng parquet (đọc nhanh hơn CSV)
+matplotlib>=3.8
+tabulate>=0.9    # in bảng markdown trong báo cáo
+streamlit>=1.40
+pytest>=8.0
+# Tuỳ chọn, chỉ cần khi so với model nền tảng Chronos-2: pip install -r requirements-chronos.txt

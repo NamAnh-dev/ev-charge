@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# Dữ liệu UrbanEV (CC0, ~50 MB): tải lại bằng `python -m src.download`, không đưa lên GitHub cho nhẹ
+data/
+# Kết quả trung gian và model đã train (chạy lại được)
+models/
+.coverage
