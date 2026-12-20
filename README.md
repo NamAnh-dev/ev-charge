@@ -10,6 +10,9 @@
 **Trạng thái:** bản hoàn chỉnh đầu tiên, viết hoàn toàn bằng Python. Đã đo trên dữ liệu thật (backtest 3 tháng),
 56 test, `ruff` không báo lỗi. Có app Streamlit 3 tab, chạy được ngay sau khi clone nhờ bộ demo 3,5 MB.
 
+**Xem demo online:** https://ev-charge-forecast.streamlit.app (app miễn phí sẽ "ngủ" nếu vài ngày không ai mở;
+khi đó bấm nút đánh thức và chờ khoảng 1 phút).
+
 ![App: tối nay cảnh báo những khu nào ngày mai sẽ căng](docs/app_canh_bao.jpg)
 
 *Tab "Ngày mai khu nào căng?": chọn một ngày trong 3 tháng test, đội vận hành xử lý được 8 khu, model xếp hạng
@@ -233,6 +236,7 @@ classifier does (0.70, best in every month). Ignoring broken stations wastes 16 
 scarce. Amazon's Chronos-2, zero-shot, is close to LightGBM at 24 hours (MAE 3.06 vs 2.98, Feb 2023), better at
 1 hour (1.25 vs 1.38), and a simple average of both is best. Python, 56 tests, Streamlit app that runs
 right after cloning on a 3.5 MB demo subset.
+Live demo: https://ev-charge-forecast.streamlit.app
 
 ## Nguồn
 
