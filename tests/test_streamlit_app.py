@@ -1,6 +1,7 @@
 """Test giao diện Streamlit bằng AppTest (không cần trình duyệt).
 
-Cần file data/processed/predictions_h24.parquet do `python -m src.run_backtest` tạo ra; chưa có thì bỏ qua.
+Có kết quả backtest thật (data/processed/) thì test trên đó; chưa có (vd. trên CI) thì test trên
+bộ demo trong demo/.
 """
 
 from pathlib import Path
@@ -9,9 +10,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_FILE = str(ROOT / "app" / "streamlit_app.py")
-PREDICTIONS_PATH = ROOT / "data" / "processed" / "predictions_h24.parquet"
-
-pytestmark = pytest.mark.skipif(not PREDICTIONS_PATH.exists(), reason="Chưa chạy python -m src.run_backtest")
 
 
 @pytest.fixture
@@ -26,6 +24,11 @@ def app():
 
 def test_app_has_three_tabs(app):
     assert [tab.label for tab in app.tabs] == ["Ngày mai khu nào căng?", "Xem một khu", "Đặt thêm trụ"]
+
+
+def test_alert_tab_shows_three_numbers(app):
+    labels = [metric.label for metric in app.metric]
+    assert labels == ["Khu được cảnh báo", "Trong đó thật sự căng", "Khu căng mà không được báo"]
 
 
 def test_changing_zone_and_piles_does_not_crash(app):

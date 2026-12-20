@@ -77,12 +77,15 @@ def write_raw_files(data: UrbanEV, folder) -> None:
         table.index = table.index.strftime("%Y-%m-%d %H:%M:%S")
         table.to_csv(folder / filename)
 
-    # inf.csv theo TRẠM: chia mỗi khu thành 2 trạm để test việc cộng số trụ theo khu
+    # inf.csv theo TRẠM: chia mỗi khu thành 2 trạm để test việc cộng số trụ theo khu.
+    # Toạ độ giả quanh Thâm Quyến, hai trạm của một khu cách nhau 0,01 độ.
     stations = []
-    for zone, total in data.capacity.items():
+    for i, (zone, total) in enumerate(data.capacity.items()):
         first = int(total) // 2
-        stations.append({"station_id": f"{zone}1", "charge_count": first, "TAZID": int(zone)})
-        stations.append({"station_id": f"{zone}2", "charge_count": int(total) - first, "TAZID": int(zone)})
+        place = {"TAZID": int(zone), "latitude": 22.5 + 0.1 * i, "longitude": 114.0}
+        stations.append({"station_id": f"{zone}1", "charge_count": first, **place})
+        stations.append({"station_id": f"{zone}2", "charge_count": int(total) - first,
+                         **place, "longitude": 114.01})
     pd.DataFrame(stations).to_csv(folder / "inf.csv", index=False)
 
     with_diagonal = data.adjacency.to_numpy().copy()
