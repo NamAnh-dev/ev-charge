@@ -46,10 +46,20 @@ khu nào đáng lo nhất. Cột "Thật sự căng?" là đáp án thật của
 - Tốt hơn ở cả 3 tháng (17%, 7%, 12%), ở khu nhỏ lẫn khu lớn, chủ yếu vào ban ngày 8–19 giờ khi nhu cầu
   biến động. Nếu chấm cả giờ dữ liệu đứng yên, mức hơn chỉ còn 9,6%, và tháng 2 model còn thua "giữ nguyên" ở
   khu nhỏ: một "điểm yếu" hoàn toàn do dữ liệu bị điền bù (mình đã thử đổi trọng số, train lại mỗi tuần, đều không phải).
+**Từng tháng test** (mỗi tháng train lại trên dữ liệu trước đó; số lấy từ [`reports/results.md`](reports/results.md)):
+
+| Tháng | Sai số TB "giữ nguyên" | Sai số TB LightGBM | Tốt hơn | Khoảng 80% phủ (gốc) | Sau conformal |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 12/2022 | 3,38 | 2,81 | 17% | 80,4% | 80,5% |
+| 1/2023 | 3,10 | 2,88 | 7% | 78,1% | 78,1% |
+| 2/2023 | 3,37 | 2,98 | 12% | 80,2% | 81,7% |
+
 - Ngày lễ (Tết dương lịch, Tết Nguyên đán): gần như hoà "giữ nguyên" (2,89 so với 2,83 trụ).
 - Khoảng dự báo 80% chứa giá trị thật 79,5% số giờ ngay khi chưa hiệu chỉnh; conformal chỉ đưa lên 80,0%.
   Ở dự báo trước 1 giờ, khoảng gốc quá rộng (phủ 82,5%), conformal thu hẹp lại còn 79,2%. Kết luận: với model này,
   conformal không cần cho vận hành; giữ lại như một bước kiểm tra khoảng dự báo có đáng tin không.
+  Conformal giả định dữ liệu dùng để hiệu chỉnh (14 ngày trước tháng test) "giống" dữ liệu test; với chuỗi thời gian
+  giả định này không chắc đúng (mùa vụ, Tết), nên mình kiểm tra độ phủ theo **từng tháng**: 78–82%, không tháng nào lệch xa 80%.
 
 ![Sai số theo giờ trong ngày](reports/mae_by_hour.png)
 
@@ -70,6 +80,8 @@ khu nào đáng lo nhất. Cột "Thật sự căng?" là đáp án thật của
   LightGBM train khoảng 2 phút, dự báo cả tháng trong vài giây.
 - Lưu ý: nếu chấm cả giờ dữ liệu đứng yên, Chronos-2 lại "thắng" LightGBM ở 24 giờ (2,71 so với 2,76). Kết luận
   đổi chiều chỉ vì cách làm sạch dữ liệu.
+- Phiên bản: Chronos-2 (`amazon/chronos-2`, thư viện `chronos-forecasting` 3.0.0) là **mốc so sánh cố định**, chạy ngày
+  20/12/2026. Amazon đã ra Chronos-3 ngày 6/12/2026; chưa thử, nên không coi kết quả trên là của model nền tảng mới nhất.
 
 **3. Cảnh báo "ngày mai khu nào căng": model hồi quy tốt về trung bình nhưng KHÔNG giỏi bắt sự kiện hiếm.**
 
