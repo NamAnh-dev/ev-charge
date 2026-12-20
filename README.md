@@ -8,7 +8,12 @@
 > Dữ liệu là của Trung Quốc, **không phải dữ liệu Việt Nam**.
 
 **Trạng thái:** bản hoàn chỉnh đầu tiên, viết hoàn toàn bằng Python. Đã đo trên dữ liệu thật (backtest 3 tháng),
-51 test, `ruff` không báo lỗi. Có app Streamlit 3 tab.
+56 test, `ruff` không báo lỗi. Có app Streamlit 3 tab, chạy được ngay sau khi clone nhờ bộ demo 3,5 MB.
+
+![App: tối nay cảnh báo những khu nào ngày mai sẽ căng](docs/app_canh_bao.jpg)
+
+*Tab "Ngày mai khu nào căng?": chọn một ngày trong 3 tháng test, đội vận hành xử lý được 8 khu, model xếp hạng
+khu nào đáng lo nhất. Cột "Thật sự căng?" là đáp án thật của ngày hôm đó (model không được thấy).*
 
 ## Kết quả chính (3 tháng test 12/2022 – 2/2023, model chưa từng thấy tháng đó)
 
@@ -132,9 +137,17 @@ UrbanEV (giờ x khu) ──► kiểm tra chất lượng ──► đặc trư
 
 ## Chạy thử
 
+Cách nhanh, không cần tải dữ liệu (app tự dùng bộ demo trong `demo/`, là kết quả backtest đã làm gọn):
+
 ```powershell
 cd ev-charge
 pip install -r requirements.txt
+python -m streamlit run app/streamlit_app.py
+```
+
+Chạy lại toàn bộ từ dữ liệu gốc:
+
+```powershell
 python -m src.download                      # tải 9 file UrbanEV (~50 MB, giấy phép CC0)
 python -m src.run_backtest                  # khoảng 15 phút, ghi reports/results.md
 python -m streamlit run app/streamlit_app.py
@@ -170,14 +183,16 @@ Giao diện có 3 tab:
 | `src/foundation.py`, `src/run_chronos.py` | Dự báo cuốn chiếu bằng Chronos-2 |
 | `src/run_backtest.py` | Chạy toàn bộ, ghi `reports/results.md` và biểu đồ |
 | `src/synthetic.py` | Dữ liệu giả cùng định dạng, cho test và CI |
-| `app/streamlit_app.py` | Giao diện 3 tab |
-| `tests/` | 51 test: leakage, conformal, quyết định tính tay được, Chronos với model giả, AppTest |
+| `src/demo.py`, `demo/` | Bộ demo 3,5 MB cho app (chỉ giữ cột cần, làm tròn 0,001); tạo lại bằng `python -m src.demo` |
+| `app/streamlit_app.py` | Giao diện 3 tab; chưa có `data/processed/` thì dùng bộ demo |
+| `tests/` | 56 test: leakage, conformal, quyết định tính tay được, Chronos với model giả, bộ demo, AppTest |
 | `study_vi/DOC_TRUOC.md` | Khái niệm cần nắm, bẫy thường gặp, câu hỏi phỏng vấn |
 
 ## An toàn và dữ liệu
 
 - Dữ liệu UrbanEV ở mức **khu** (gộp nhiều trạm), không có thông tin cá nhân người lái xe.
 - Giấy phép dữ liệu **CC0** (dùng tự do). Thư mục `data/` không đưa lên GitHub cho nhẹ; tải lại bằng `src.download`.
+  Riêng bộ demo 3,5 MB trong `demo/` được đưa lên (CC0 cho phép chia sẻ lại).
 - Model Chronos-2 giấy phép Apache-2.0, tải từ Hugging Face khi cần.
 
 ## Giới hạn đã biết (đọc trước khi tin số liệu)
@@ -216,7 +231,8 @@ three months; 80% intervals cover 79.5% before and 80.0% after conformal calibra
 congested tomorrow?", the hourly regression model does **not** beat simple rules (PR-AUC 0.52 vs 0.63); a day-level
 classifier does (0.70, best in every month). Ignoring broken stations wastes 16 of 30 new piles when piles are
 scarce. Amazon's Chronos-2, zero-shot, is close to LightGBM at 24 hours (MAE 3.06 vs 2.98, Feb 2023), better at
-1 hour (1.25 vs 1.38), and a simple average of both is best. Python, 51 tests, Streamlit app.
+1 hour (1.25 vs 1.38), and a simple average of both is best. Python, 56 tests, Streamlit app that runs
+right after cloning on a 3.5 MB demo subset.
 
 ## Nguồn
 

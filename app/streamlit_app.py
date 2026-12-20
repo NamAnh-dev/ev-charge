@@ -1,8 +1,9 @@
 """Giao diện EV Charge: xem dự báo, cảnh báo khu sắp căng, thử đặt thêm trụ.
 
-Chạy (từ thư mục ev-charge, sau khi đã chạy python -m src.run_backtest):
+Chạy (từ thư mục ev-charge):
     python -m streamlit run app/streamlit_app.py
 
+Nếu chưa tải dữ liệu và chạy backtest, app dùng bộ demo nhỏ trong thư mục demo/ (cùng kết quả, đã làm gọn).
 Mọi dự báo ở đây là kết quả backtest (model chưa thấy tháng đó), trên dữ liệu Thâm Quyến 2022-2023.
 """
 
@@ -17,13 +18,17 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from src.data import load_urbanev  # noqa: E402
+from src.demo import DEMO_DIR, load_demo_busy, zone_locations  # noqa: E402
 from src.placement import compare_plans  # noqa: E402
 from src.quality import FULL_RATE, stuck_full_mask  # noqa: E402
 
-PREDICTIONS_PATH = ROOT / "data" / "processed" / "predictions_h24.parquet"
-ALERTS_PATH = ROOT / "data" / "processed" / "alerts_daily.parquet"
-MODEL_SCORE = "Model phân loại theo ngày"
+REAL_DIR = ROOT / "data" / "processed"
+USE_DEMO = not (REAL_DIR / "predictions_h24.parquet").exists()   # chưa chạy backtest -> dùng bộ demo
+DATA_DIR = DEMO_DIR if USE_DEMO else REAL_DIR
+PREDICTIONS_PATH = DATA_DIR / "predictions_h24.parquet"
+ALERTS_PATH = DATA_DIR / "alerts_daily.parquet"
 STATIONS_PATH = ROOT / "data" / "raw" / "inf.csv"
+MODEL_SCORE = "Model phân loại theo ngày"
 
 
 @st.cache_data
@@ -37,17 +42,24 @@ def load_alerts() -> pd.DataFrame:
 
 
 @st.cache_resource
-def load_data():
-    data = load_urbanev()
-    return data, stuck_full_mask(data.busy, data.capacity)
+def load_busy() -> tuple[pd.DataFrame, pd.Series, pd.DataFrame]:
+    """Số trụ bận (giờ x khu), số trụ mỗi khu, và giờ nghi trạm hỏng."""
+    if USE_DEMO:
+        busy, capacity = load_demo_busy()
+    else:
+        data = load_urbanev()
+        busy, capacity = data.busy, data.capacity
+    return busy, capacity, stuck_full_mask(busy, capacity)
 
 
 @st.cache_data
-def zone_locations() -> pd.DataFrame:
-    """Toạ độ mỗi khu = trung bình toạ độ các trạm trong khu (để vẽ bản đồ)."""
-    stations = pd.read_csv(STATIONS_PATH)
-    stations["zone"] = stations["TAZID"].astype(str)
-    return stations.groupby("zone")[["latitude", "longitude"]].mean()
+def load_zone_locations() -> pd.DataFrame | None:
+    """Toạ độ mỗi khu để vẽ bản đồ; None nếu không có file."""
+    if USE_DEMO:
+        return pd.read_csv(DEMO_DIR / "zone_locations.csv", index_col=0, dtype={"zone": str})
+    if STATIONS_PATH.exists():
+        return zone_locations(pd.read_csv(STATIONS_PATH))
+    return None
 
 
 def tab_tomorrow() -> None:
@@ -80,8 +92,9 @@ def tab_tomorrow() -> None:
     st.dataframe(table.style.format({"Xác suất căng (model)": "{:.0%}", "Số giờ căng 7 ngày qua": "{:.0f}"}),
                  width="stretch")
 
-    if STATIONS_PATH.exists():
-        points = zone_locations().join(warned.set_index("zone")[["capacity"]], how="inner").reset_index()
+    locations = load_zone_locations()
+    if locations is not None:
+        points = locations.join(warned.set_index("zone")[["capacity"]], how="inner").reset_index()
         points["size"] = 200 + 30 * points["capacity"]
         st.map(points, latitude="latitude", longitude="longitude", size="size")
 
@@ -112,7 +125,8 @@ def tab_zone(predictions: pd.DataFrame) -> None:
     st.pyplot(fig)
     plt.close(fig)
 
-    inside = ((week["rate"] >= week["q10_cqr_hour"]) & (week["rate"] <= week["q90_cqr_hour"])).mean()
+    rate = week["busy"] / capacity
+    inside = ((rate >= week["q10_cqr_hour"]) & (rate <= week["q90_cqr_hour"])).mean()
     error = (week["busy"] - week["q50"] * capacity).abs().mean()
     st.write(f"Tuần này: sai trung bình **{error:.1f} trụ**, "
              f"giá trị thật nằm trong khoảng **{inside:.0%}** số giờ.")
@@ -129,15 +143,15 @@ def tab_placement(predictions: pd.DataFrame) -> None:
         "dữ liệu không ghi lại khách phải bỏ đi, nên con số này đẹp hơn thực tế.\n"
         "- Thử kéo về **10 trụ**: cách chưa lọc trạm hỏng phí nhiều trụ vào khu đang hỏng."
     )
-    data, stuck = load_data()
+    busy, capacity, stuck = load_busy()
     month = st.radio("Tháng", sorted(predictions["fold"].unique()), horizontal=True)
     n_new = st.slider("Số trụ mới", min_value=10, max_value=200, value=10, step=10)
 
     start = pd.Timestamp(f"{month}-01")
     history = slice(start - pd.Timedelta(days=28), start - pd.Timedelta(hours=1))
     future = slice(start, start + pd.offsets.MonthBegin(1) - pd.Timedelta(hours=1))
-    table, plans = compare_plans(data.busy.loc[history], stuck.loc[history],
-                                 data.busy.loc[future], stuck.loc[future], data.capacity, n_new)
+    table, plans = compare_plans(busy.loc[history], stuck.loc[history],
+                                 busy.loc[future], stuck.loc[future], capacity, n_new)
     percent = {"Trụ đặt đúng chỗ": "{:.0%}", "Giảm được (lạc quan)": "{:.0%}"}
     st.dataframe(table.style.format(percent), width="stretch")
 
@@ -158,6 +172,9 @@ def main() -> None:
     if not PREDICTIONS_PATH.exists():
         st.error("Chưa có kết quả. Chạy lần lượt: `python -m src.download` rồi `python -m src.run_backtest`.")
         st.stop()
+    if USE_DEMO:
+        st.caption("Đang dùng bộ demo trong thư mục `demo/` (kết quả backtest đã làm gọn). "
+                   "Muốn chạy lại từ đầu: `python -m src.download` rồi `python -m src.run_backtest`.")
 
     predictions = load_predictions()
     tomorrow, zone, placement = st.tabs(["Ngày mai khu nào căng?", "Xem một khu", "Đặt thêm trụ"])
