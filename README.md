@@ -8,7 +8,7 @@
 > Dữ liệu là của Trung Quốc, không phải dữ liệu Việt Nam.
 
 **Trạng thái:** bản đầu tiên đã chạy xong. Đã đo trên dữ liệu thật (backtest 3 tháng),
-56 test, `ruff` không báo lỗi. Có app Streamlit 3 tab, chạy được ngay sau khi clone nhờ bộ demo 3,5 MB.
+57 test, `ruff` không báo lỗi. Có app Streamlit 3 tab, chạy được ngay sau khi clone nhờ bộ demo 3,5 MB.
 
 **Xem demo online:** https://ev-charge-forecast.streamlit.app (app miễn phí sẽ "ngủ" nếu vài ngày không ai mở;
 khi đó bấm nút đánh thức và chờ khoảng 1 phút).
@@ -101,6 +101,11 @@ Mọi cách được chấm trên cùng các (ngày, khu), bỏ các ngày trạ
   (PR-AUC 0,66 / 0,80 / 0,71 so với 0,61 / 0,67 / 0,66 của quy tắc "7 ngày qua").
 - Thật ra với k = 8, model chỉ hơn quy tắc "7 ngày qua" khoảng 0,3 khu đúng mỗi ngày. Cần đơn giản thì
   quy tắc đó đã đủ tốt; model đáng dùng hơn khi đội vận hành chỉ xử lý được ít khu (k = 5: 72% so với 65%).
+
+- **Bỏ ngày nghi trạm hỏng có làm model đẹp giả không?** Tối hôm trước không ai biết mai trạm nào hỏng, nên đã đo thêm
+  trên **mọi** ngày (`python -m src.alerts_all_days`, [`reports/alerts_all_days.md`](reports/alerts_all_days.md)):
+  PR-AUC giảm từ 0,70 xuống 0,67 nhưng vẫn hơn quy tắc "7 ngày qua" (0,60). Nếu tính cả trạm hỏng là "căng"
+  (tài xế đến không sạc được) thì 0,68 so với 0,59.
 
 **4. Đặt thêm trụ: dữ liệu bẩn làm sai quyết định, nhưng chỉ khi nguồn lực ít.**
 
@@ -200,7 +205,7 @@ Giao diện có 3 tab:
 | `src/synthetic.py` | Dữ liệu giả cùng định dạng, cho test và CI |
 | `src/demo.py`, `demo/` | Bộ demo 3,5 MB cho app (chỉ giữ cột cần, làm tròn 0,001); tạo lại bằng `python -m src.demo` |
 | `app/streamlit_app.py` | Giao diện 3 tab; chưa có `data/processed/` thì dùng bộ demo |
-| `tests/` | 56 test: leakage, conformal, quyết định tính tay được, Chronos với model giả, bộ demo, AppTest |
+| `tests/` | 57 test: leakage, conformal, quyết định tính tay được, Chronos với model giả, bộ demo, AppTest |
 | `study_vi/DOC_TRUOC.md` | Khái niệm cần nắm, bẫy thường gặp, câu hỏi phỏng vấn |
 
 ## An toàn và dữ liệu
@@ -246,7 +251,7 @@ three months; 80% intervals cover 79.5% before and 80.0% after conformal calibra
 congested tomorrow?", the hourly regression model does not beat simple rules (PR-AUC 0.52 vs 0.63); a day-level
 classifier does (0.70, best in every month). Ignoring broken stations wastes 16 of 30 new piles when piles are
 scarce. Amazon's Chronos-2, zero-shot, is close to LightGBM at 24 hours (MAE 3.06 vs 2.98, Feb 2023), better at
-1 hour (1.25 vs 1.38), and a simple average of both is best. Python, 56 tests, Streamlit app that runs
+1 hour (1.25 vs 1.38), and a simple average of both is best. Python, 57 tests, Streamlit app that runs
 right after cloning on a 3.5 MB demo subset.
 Live demo: https://ev-charge-forecast.streamlit.app
 
